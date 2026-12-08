@@ -152,14 +152,6 @@
 </section>
 
 <section id="results" class="card hidden" aria-label="结果">
-  <div class="panel-head">
-    <h2 data-i18n="results_title">处理结果</h2>
-    <span id="blurLabel" class="pill">—</span>
-  </div>
-
-  <p id="fileNameDisplay" class="filename"></p>
-  <p id="summaryInfo" class="summary"></p>
-
   <div class="compare">
   <div class="editor-cell">
 <section id="editorPanel" class="hidden" aria-label="手动调整遮罩">
@@ -197,6 +189,15 @@
 </section>
   </div>
 
+    <div class="result-col">
+      <div class="result-head">
+        <div class="panel-head">
+          <h2 data-i18n="results_title">处理结果</h2>
+          <span id="blurLabel" class="pill">—</span>
+        </div>
+        <p id="fileNameDisplay" class="filename"></p>
+        <p id="summaryInfo" class="summary"></p>
+      </div>
     <figure>
       <figcaption data-i18n="result_img_caption">打码结果</figcaption>
       <div class="imgwrap">
@@ -207,6 +208,7 @@
       <p class="hint output-hint" data-i18n="saved_to_output">处理结果已保存至 output 文件夹内</p>
       <button id="openOutputBtn" class="primary-btn small" type="button" data-i18n="open_output">打开输出文件夹</button>
     </figure>
+    </div>
   </div>
 
   <div class="scores-block">

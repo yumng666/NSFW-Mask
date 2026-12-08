@@ -493,48 +493,43 @@
     };
   }
 
-  // 闭合路径填充：拖动时只显示预览轨迹，松开时若首尾相接（闭合）才把
-  // 圈内区域一次性填进遮罩；开放式线条不生效（按需求，不再逐段涂抹）。
+  // 涂抹 + 闭合填充：
+  // 拖动时按笔刷实时涂抹（原行为）；松开时若首尾相接（闭合），
+  // 额外把圈住的区域整体填充 —— 两种画法都可用。
   let pathPoints = null;
-  let previewRaf = null;
 
   function closeThreshold() {
     // 首尾距离在此范围内视为闭合；笔刷大小兼作闭合容差（下限 20px）
     return Math.max(20, Number(brushSize.value) || 40);
   }
 
-  function drawPreview() {
-    renderEditor();
-    if (!pathPoints || pathPoints.length < 2) return;
-    ectx.save();
-    ectx.strokeStyle = 'rgba(255,255,255,0.92)';
-    ectx.lineWidth = 2;
-    ectx.lineJoin = 'round';
-    ectx.lineCap = 'round';
-    ectx.setLineDash([7, 5]);
-    ectx.beginPath();
-    ectx.moveTo(pathPoints[0].x, pathPoints[0].y);
-    for (let i = 1; i < pathPoints.length; i++) {
-      ectx.lineTo(pathPoints[i].x, pathPoints[i].y);
+  function strokeTo(point) {
+    if (!lastPoint) {
+      lastPoint = point;
     }
-    ectx.stroke();
-    ectx.setLineDash([]);
-    // 起点圈：圈内收尾即闭合（提示容差范围）
-    const first = pathPoints[0];
-    ectx.beginPath();
-    ectx.arc(first.x, first.y, closeThreshold() / 2, 0, Math.PI * 2);
-    ectx.strokeStyle = 'rgba(255,255,255,0.55)';
-    ectx.lineWidth = 1.5;
-    ectx.stroke();
-    ectx.restore();
-  }
+    const size = Number(brushSize.value) || 40;
+    // 擦除用 destination-out 直接抠掉 alpha；涂抹则画不透明的白
+    maskCtx.globalCompositeOperation =
+      brushMode === 'erase' ? 'destination-out' : 'source-over';
+    maskCtx.strokeStyle = '#fff';
+    maskCtx.fillStyle = '#fff';
+    maskCtx.lineWidth = size;
+    maskCtx.lineCap = 'round';
+    maskCtx.lineJoin = 'round';
 
-  function schedulePreview() {
-    if (previewRaf) return;
-    previewRaf = requestAnimationFrame(() => {
-      previewRaf = null;
-      drawPreview();
-    });
+    maskCtx.beginPath();
+    maskCtx.moveTo(lastPoint.x, lastPoint.y);
+    maskCtx.lineTo(point.x, point.y);
+    maskCtx.stroke();
+    // 单点点击时 lineTo 到同一点不会留下痕迹，补一个圆
+    if (lastPoint.x === point.x && lastPoint.y === point.y) {
+      maskCtx.beginPath();
+      maskCtx.arc(point.x, point.y, size / 2, 0, Math.PI * 2);
+      maskCtx.fill();
+    }
+    maskCtx.globalCompositeOperation = 'source-over';
+    lastPoint = point;
+    renderEditor();
   }
 
   function fillClosedPath(points) {
@@ -549,6 +544,7 @@
     maskCtx.closePath();
     maskCtx.fill();
     maskCtx.globalCompositeOperation = 'source-over';
+    renderEditor();
   }
 
   function isClosedPath(points) {
@@ -562,7 +558,7 @@
     if (!editorReady) return;
     event.preventDefault();
     // 合成事件（自动化测试）下 pointerId 可能不是活跃指针，捕获会抛异常。
-    // 捕获只是为了拖出画布时仍能收到事件，失败不影响绘制本身。
+    // 捕获只是为了拖出画布时仍能收到事件，失败不影响涂抹本身。
     try {
       editorCanvas.setPointerCapture(event.pointerId);
     } catch (err) {
@@ -571,33 +567,28 @@
     const p = pointerPos(event);
     if (!p) return;
     painting = true;
-    lastPoint = null;          // 旧笔刷逻辑遗留，保留变量以兼容
+    lastPoint = null;
     pathPoints = [p];
-    setEditorStatus(t('editor_draw_hint'), false);
+    snapshotForUndo();
+    strokeTo(p);
   });
 
   editorCanvas.addEventListener('pointermove', (event) => {
     if (!painting || !pathPoints) return;
     const p = pointerPos(event);
     if (!p) return;
-    // 过滤过近的点，降低预览重绘频率
+    // 过滤过近的点，轨迹数组只用于闭合判定
     const prev = pathPoints[pathPoints.length - 1];
-    if (prev && Math.hypot(p.x - prev.x, p.y - prev.y) < 3) return;
-    pathPoints.push(p);
-    schedulePreview();
+    if (prev && Math.hypot(p.x - prev.x, p.y - prev.y) >= 2) pathPoints.push(p);
+    strokeTo(p);
   });
 
   const endStroke = () => {
     if (!painting) return;
     painting = false;
     lastPoint = null;
-    if (pathPoints && isClosedPath(pathPoints)) {
-      snapshotForUndo();
-      fillClosedPath(pathPoints);
-      renderEditor();
-    } else {
-      renderEditor();          // 开放式线条：不生效，清除预览
-    }
+    // 闭合时把圈内区域也一并填充（与涂抹同属一次操作，共用同一份撤回点）
+    if (pathPoints && isClosedPath(pathPoints)) fillClosedPath(pathPoints);
     pathPoints = null;
   };
   editorCanvas.addEventListener('pointerup', endStroke);
@@ -954,16 +945,26 @@
   // margin-top（每次先清零再算，避免累积漂移）。
   function alignResultToEditor() {
     const compare = document.querySelector('.compare');
-    const stage = document.querySelector('.editor-stage');
-    const figure = compare ? compare.querySelector('figure') : null;
-    if (!compare || !stage || !figure) return;
+    const figure = compare ? compare.querySelector('.result-col figure') : null;
+    const canvas = document.getElementById('editorCanvas');
+    const imgwrap = document.getElementById('processedImg')
+      ? document.getElementById('processedImg').parentElement
+      : null;
+    if (!compare || !canvas || !figure || !imgwrap) return;
     const panel = document.getElementById('editorPanel');
+    // 先复位，避免重复计算累积漂移
     figure.style.marginTop = '';
+    imgwrap.style.maxWidth = '';
     if (!panel || panel.classList.contains('hidden')) return;
+
     const cr = compare.getBoundingClientRect();
-    const sr = stage.getBoundingClientRect();
-    const fr = figure.getBoundingClientRect();
-    const delta = Math.round((sr.top - cr.top) - (fr.top - cr.top));
+    // 等大由 CSS 保证（两侧同一套 max-width / max-height）；这里只做垂直对齐。
+    const cvr = canvas.getBoundingClientRect();
+    if (cvr.width < 10 || cvr.height < 10) return;
+
+    // 平行：图注+图片整体下移，使图片顶部与画布顶部对齐
+    const iw = imgwrap.getBoundingClientRect();
+    const delta = Math.round((cvr.top - cr.top) - (iw.top - cr.top));
     if (delta > 0) figure.style.marginTop = delta + 'px';
   }
 
@@ -1194,6 +1195,7 @@
       processedImg.style.opacity = '1';
       skeleton.classList.add('hidden');
       blurOverlay.style.opacity = data.blur_count > 0 ? '1' : '0';
+      scheduleAlign();
     };
     probe.onerror = () => {
       skeleton.classList.add('hidden');

@@ -734,7 +734,7 @@ try {
   );
   await sleep(120);
 
-  // v2.2.0：开放式线条不再生效 —— 先画一笔直线，重打码应覆盖 0 像素
+  // v2.2.0：涂抹 + 闭合填充 —— 先画一笔开放式直线，应产生涂抹遮罩
   await paintStroke(
     { x: rect.x + rect.w * 0.3, y: rect.y + rect.h * 0.3 },
     { x: rect.x + rect.w * 0.5, y: rect.y + rect.h * 0.45 }
@@ -748,7 +748,7 @@ try {
   }
   const openMatch = openStatus.match(/覆盖 ([\d,]+) 个像素/);
   const openPixels = openMatch ? Number(openMatch[1].replace(/,/g, '')) : -1;
-  check('开放式线条不产生遮罩（覆盖 0 像素）', openPixels === 0, true);
+  check('涂抹轨迹产生遮罩（覆盖像素 > 0）', openPixels > 0, true);
 
   // 再用闭合圈验证填充生效
   await cdp.eval("document.getElementById('editorClear').click()");

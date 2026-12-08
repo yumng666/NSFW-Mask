@@ -89,7 +89,7 @@ const I18N = {
     saved_to_output: '处理结果已保存至 output 文件夹内',
     open_output: '打开输出文件夹',
     open_output_fail: '打开输出文件夹失败：',
-    editor_draw_hint: '画出一个闭合圈：松开时圈内区域会被涂上遮罩。',
+    editor_draw_hint: '涂抹即可添加遮罩；画出闭合圈会自动填充圈内区域。',
 
     editor_title: '手动调整遮罩',
     editor_hint: '自动分割靠颜色边界工作，当部位与周围皮肤颜色接近时它会找不到边界。这里可以直接涂出要遮的范围 —— ',
@@ -270,7 +270,7 @@ const I18N = {
     saved_to_output: 'Results are saved in the output folder',
     open_output: 'Open output folder',
     open_output_fail: 'Failed to open output folder: ',
-    editor_draw_hint: 'Draw a closed loop: the enclosed area is masked on release.',
+    editor_draw_hint: 'Paint to add mask; a closed loop fills the enclosed area on release.',
 
     editor_title: 'Manual mask editor',
     editor_hint: 'Automatic segmentation works on color boundaries and fails when the part looks like the surrounding skin. Paint the area to censor here — ',
@@ -451,7 +451,7 @@ const I18N = {
     saved_to_output: '処理結果は output フォルダに保存されました',
     open_output: '出力フォルダを開く',
     open_output_fail: '出力フォルダを開けませんでした：',
-    editor_draw_hint: '閉じた線を描いてください：離すと囲まれた範囲がマスクされます。',
+    editor_draw_hint: 'なぞってマスクを追加できます。閉じた線を描くと囲まれた範囲が自動で塗られます。',
 
     editor_title: '手動マスク編集',
     editor_hint: '自動分割は色の境界に依存するため、部位と周囲の肌の色が近いと境界を見つけられません。ここに直接塗ってください —— ',
