@@ -390,17 +390,22 @@ def _normalized_ext(filename: str | None) -> str:
     return ext if ext in config.ALLOWED_EXTS else ".jpg"
 
 
-def _output_filename(original_name: str | None, ext: str) -> str:
-    """给 output/ 里的结果起一个人类可读且**可复现**的名字。
+def _output_filename(
+    original_name: str | None, ext: str, suffix: str = ""
+) -> str:
+    """给 output/ 里的结果起一个人类可读且**唯一**的名字。
 
-    形如 masked_photo.jpg。刻意不带时间戳和随机后缀：
-    同一张图重复处理时直接覆盖上一次的结果，不会堆积一堆副本。
+    形如 masked_photo_ab12cd34.jpg。suffix 传任务 id 的前几位：两张**同名**
+    的原图（例如相册里两个 IMG_001.jpg）如果都输出成 masked_IMG_001.jpg，
+    后者会覆盖前者 —— 预览会串成同一张图、批量下载也会重复同一张。
+    同一张图重复处理时前端会把上次的输出名带回来，仍然覆盖同一份文件。
     原始文件名里的 Unicode 字符（中文等）保留 —— 白名单与防穿越
     由字符类（不含分隔符与点号）和 realpath 包含性检查共同保证。
     """
     stem = os.path.splitext(original_name or "image")[0]
     cleaned = re.sub(r"[^\w-]+", "_", stem, flags=re.UNICODE).strip("_")[:60]
-    return f"masked_{cleaned or 'image'}{ext}"
+    tail = f"_{suffix}" if suffix else ""
+    return f"masked_{cleaned or 'image'}{tail}{ext}"
 
 
 def _sanitize_subfolder(value: str | None) -> str:
@@ -449,7 +454,7 @@ async def handle_single_image(
         ext = _normalized_ext(filename)
         input_path = config.UPLOAD_DIR / f"{file_id}{ext}"
         # 最终结果写到 output/（拖入文件夹时进同名子文件夹，不自动清理）
-        output_name = _output_filename(filename, ext)
+        output_name = _output_filename(filename, ext, suffix=file_id[:8])
         if options.subfolder:
             output_name = f"{options.subfolder}/{output_name}"
             (config.OUTPUT_DIR / options.subfolder).mkdir(parents=True, exist_ok=True)
@@ -895,9 +900,9 @@ async def remask(
         if target.exists():
             output_name = wanted
         else:
-            output_name = _output_filename(None, ".png")
+            output_name = _output_filename(None, ".png", suffix=file_id[:8])
     else:
-        output_name = _output_filename(None, ".png")
+        output_name = _output_filename(None, ".png", suffix=file_id[:8])
     output_path = config.OUTPUT_DIR / output_name
 
     try:

@@ -883,6 +883,18 @@
       return;
     }
 
+    // 同名原图（如两张 IMG_001.jpg）的保存名会重复，自动追加序号避免互相覆盖
+    const usedNames = new Map();
+    const uniqueName = (base) => {
+      const count = (usedNames.get(base) || 0) + 1;
+      usedNames.set(base, count);
+      if (count === 1) return base;
+      const dot = base.lastIndexOf('.');
+      const stem = dot > 0 ? base.slice(0, dot) : base;
+      const ext = dot > 0 ? base.slice(dot) : '';
+      return stem + '(' + count + ')' + ext;
+    };
+
     if (window.AndroidSaver && typeof window.AndroidSaver.save === 'function') {
       // 手机 App：走 JS 桥逐张同步保存到相册，精确统计成败
       let ok = 0;
@@ -890,7 +902,7 @@
       items.forEach(({ data, file }) => {
         try {
           const rel = relFromUrl(data.processed_url);
-          const name = 'censored_' + (data.filename || (file && file.name) || 'image.png');
+          const name = uniqueName('censored_' + (data.filename || (file && file.name) || 'image.png'));
           const r = window.AndroidSaver.save(rel, name);
           if (r === 'OK') ok += 1;
           else fails.push((data.filename || '图片') + '：' + r);
@@ -912,7 +924,7 @@
     } else {
       // 桌面浏览器：逐个触发浏览器下载，文件名带原名区分
       items.forEach(({ data, file }, i) => {
-        const name = 'censored_' + (data.filename || (file && file.name) || 'image.png');
+        const name = uniqueName('censored_' + (data.filename || (file && file.name) || 'image.png'));
         setTimeout(() => triggerDownload(data.processed_url, name), i * 200);
       });
       const msg = t('download_all_started', { n: items.length });
