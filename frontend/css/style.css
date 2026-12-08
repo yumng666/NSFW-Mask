@@ -582,9 +582,10 @@ select:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
   pointer-events: none;
 }
 
-/* 「清空重来」位于左栏状态文字下方（与左栏同宽） */
-.editor-actions { margin-top: 10px; display: flex; }
-.editor-actions .primary-btn { width: 100%; }
+/* 「清空重来」位于左栏状态文字下方，与「打开输出文件夹」同款尺寸、左对齐 */
+.editor-actions { margin-top: 10px; display: flex; justify-content: flex-start; }
+/* 两个小按钮统一最小宽度，视觉上大小一致 */
+#resetBtn, #openOutputBtn { min-width: 150px; }
 
 /* 打码结果下方的保存提示与「打开输出文件夹」 */
 .output-hint { margin: 10px 0 6px; }

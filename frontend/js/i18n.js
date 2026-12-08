@@ -614,6 +614,9 @@ function setLang(lang) {
   currentLang = lang;
   localStorage.setItem(LANG_KEY, lang);
   applyLang();
+  // 广播语言切换：页面里按当前语言生成的动态文本（结果摘要、状态标签、
+  // 检测明细）需要就地重渲染
+  document.dispatchEvent(new CustomEvent('i18n:changed', { detail: { lang } }));
 }
 
 // 后端返回的 reason 是中文句子。按模式识别并翻译，参数（分数/门槛）从

@@ -939,6 +939,58 @@
 
   // 打开页面时自动填写本机 API Key（等价于自动点一次"一键填写"）。
   // 桌面窗口 / 手机 App / 本机浏览器：填入成功后隐藏整排密钥控件；
+  // ------------------------------------------------------- 结果文本（可重渲染）
+  // 状态标签、摘要说明、检测明细都是按当前语言生成的动态文本；
+  // 用户切换语言时需要就地重渲染（不重新请求接口）。
+  let lastResultData = null;
+
+  function renderResultTexts(data) {
+    const censored = data.blur_count > 0;
+    blurLabel.textContent = censored ? t('tag_censored') : t('result_none');
+    blurLabel.className = 'pill ' + (censored ? 'bad' : 'ok');
+
+    const decisions = data.decisions || [];
+    // 检出了"规则范围内"的部位、但按当前策略判定为无需遮挡 —— 这类最可能是
+    // 用户眼里的"漏检"，必须显式提示，否则用户只会觉得"没识别到"。
+    // in_scope 由后端按当前打码规则给出，规则外的部位（如 pixiv 规则下的臀部）
+    // 不算漏检，不该提示。
+    const skippedSensitive = decisions.filter(
+      (d) => !d.censored && d.in_scope === true
+    );
+
+    if (censored) {
+      summaryInfo.textContent = t('summary_detected', {
+        d: data.detections.length,
+        b: data.blur_count,
+      });
+    } else {
+      summaryInfo.textContent = t('summary_none');
+    }
+    if (skippedSensitive.length > 0) {
+      summaryInfo.textContent += t('summary_skipped', { n: skippedSensitive.length });
+    }
+
+    // 轮廓贴合生效时，把"省下来多少面积"明确告诉用户
+    const contoured = decisions.filter((d) => d.censored && d.shape === 'contour');
+    if (contoured.length > 0) {
+      const avg =
+        contoured.reduce((sum, d) => sum + (Number(d.mask_ratio) || 0), 0) /
+        contoured.length;
+      summaryInfo.textContent += t('summary_contour', { pct: Math.round(avg * 100) });
+    }
+
+    renderDecisions(decisions);
+  }
+
+  // 语言切换：重渲染当前结果的动态文本，并重新对齐结果列（文案变长会改变
+  // 左栏标题区高度，图片位置需要随之更新）
+  document.addEventListener('i18n:changed', () => {
+    if (lastResultData) renderResultTexts(lastResultData);
+    // 编辑器状态行也是动态文本；切换语言时重置为「就绪」提示
+    if (editorReady) setEditorStatus(t('editor_ready'));
+    scheduleAlign();
+  });
+
   // ---------------------------------------------------------------- 结果列对齐
   // 需求：右侧「打码结果」标题与图片整体下移，图片顶部与左侧手动遮罩的
   // 图片顶部平行。左栏高度随提示文字/工具栏变化，用脚本测量后设置
@@ -977,6 +1029,12 @@
     });
   }
   window.addEventListener('resize', scheduleAlign);
+  // 语言切换、字体加载、提示文字换行等都会改变左栏高度 —— 用尺寸观察器
+  // 兜底，保证结果图始终与画布等大且顶部平行。
+  const stageEl = document.querySelector('.editor-stage');
+  if (stageEl && typeof ResizeObserver !== 'undefined') {
+    new ResizeObserver(() => scheduleAlign()).observe(stageEl);
+  }
 
   // ---------------------------------------------------------- 打开输出文件夹
   const openOutputBtn = $('openOutputBtn');
@@ -1000,6 +1058,7 @@
   });
 
   resetBtn.addEventListener('click', () => {
+    lastResultData = null;          // 清空后不再重渲染旧结果的文本
     results.classList.add('hidden');
     batchPanel.classList.add('hidden');
     fileInput.value = '';
@@ -1172,6 +1231,7 @@
 
   // ------------------------------------------------------------ 结果展示
   function displayResult(data, originalFile) {
+    lastResultData = data;
     results.classList.remove('hidden');
     results.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
 
@@ -1206,41 +1266,7 @@
     downloadBtn.setAttribute('download', 'censored_' + originalFile.name);
 
     renderScores(data.scores);
-    renderDecisions(data.decisions);
-
-    const censored = data.blur_count > 0;
-    blurLabel.textContent = censored ? t('tag_censored') : t('result_none');
-    blurLabel.className = 'pill ' + (censored ? 'bad' : 'ok');
-
-    const decisions = data.decisions || [];
-    // 检出了"规则范围内"的部位、但按当前策略判定为无需遮挡 —— 这类最可能是
-    // 用户眼里的"漏检"，必须显式提示，否则用户只会觉得"没识别到"。
-    // in_scope 由后端按当前打码规则给出，规则外的部位（如 pixiv 规则下的臀部）
-    // 不算漏检，不该提示。
-    const skippedSensitive = decisions.filter(
-      (d) => !d.censored && d.in_scope === true
-    );
-
-    if (censored) {
-      summaryInfo.textContent = t('summary_detected', {
-        d: data.detections.length,
-        b: data.blur_count,
-      });
-    } else {
-      summaryInfo.textContent = t('summary_none');
-    }
-    if (skippedSensitive.length > 0) {
-      summaryInfo.textContent += t('summary_skipped', { n: skippedSensitive.length });
-    }
-
-    // 轮廓贴合生效时，把"省下来多少面积"明确告诉用户
-    const contoured = decisions.filter((d) => d.censored && d.shape === 'contour');
-    if (contoured.length > 0) {
-      const avg =
-        contoured.reduce((sum, d) => sum + (Number(d.mask_ratio) || 0), 0) /
-        contoured.length;
-      summaryInfo.textContent += t('summary_contour', { pct: Math.round(avg * 100) });
-    }
+    renderResultTexts(data);
 
     // 载入手动编辑所需的原图与自动遮罩
     editorPanel.classList.remove('hidden');
