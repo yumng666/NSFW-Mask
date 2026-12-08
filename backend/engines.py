@@ -684,8 +684,10 @@ class ImageProcessor:
 
         roi = img[y1:y2, x1:x2]
         sub_mask = mask[y1:y2, x1:x2]
+        # 手动调整遮罩：线条更密（空隙 5% L），便于精细覆盖
         censored = self._censor_roi(
-            roi, mode, intensity, _parse_hex_color(color_hex), False, sub_mask
+            roi, mode, intensity, _parse_hex_color(color_hex), False, sub_mask,
+            line_gap=0.05,
         )
         img[y1:y2, x1:x2] = _composite(roi, censored, sub_mask)
 
@@ -815,6 +817,7 @@ class ImageProcessor:
         roi: np.ndarray,
         region_mask: np.ndarray,
         bgr_color: tuple[int, int, int],
+        gap_ratio: float = 0.20,
     ) -> np.ndarray:
         """单个连通区域的线条遮挡（内部实现）。
 
@@ -886,8 +889,10 @@ class ImageProcessor:
 
         thick = max(1, int(round(long_side * 0.10)))
         edge = long_side * 0.10
-        # 线间空隙 5% L（原 20% 会让一个区域最多只能放 3~4 根线）
-        gap = long_side * 0.05
+        # 线间空隙比例由调用方决定：
+        #   自动检测打码 20% L（疏朗，3~4 根）
+        #   手动调整遮罩 5% L（更密，5 根）
+        gap = long_side * float(gap_ratio)
 
         if bw >= bh:
             stack_lo, stack_hi = bx1, bx2 + 1
@@ -930,6 +935,7 @@ class ImageProcessor:
         roi: np.ndarray,
         mask: np.ndarray | None,
         bgr_color: tuple[int, int, int],
+        gap_ratio: float = 0.20,
     ) -> np.ndarray:
         """线条遮挡：按遮罩的**每个连通区域**分别生成条纹。
 
@@ -959,7 +965,7 @@ class ImageProcessor:
 
         for idx in regions:
             region = (labels == idx).astype(np.uint8) * 255
-            out = ImageProcessor._censor_line_region(out, region, bgr_color)
+            out = ImageProcessor._censor_line_region(out, region, bgr_color, gap_ratio)
         return out
 
     @staticmethod
@@ -970,6 +976,7 @@ class ImageProcessor:
         bgr_color: tuple[int, int, int],
         is_high_risk: bool,
         mask: np.ndarray | None = None,
+        line_gap: float = 0.20,
     ) -> np.ndarray:
         if mode == "pixel":
             h_roi, w_roi = roi.shape[:2]
@@ -985,7 +992,7 @@ class ImageProcessor:
             return np.full_like(roi, bgr_color)
 
         if mode == "line":
-            return ImageProcessor._censor_line(roi, mask, bgr_color)
+            return ImageProcessor._censor_line(roi, mask, bgr_color, line_gap)
 
         radius = intensity if intensity % 2 != 0 else intensity + 1
         return cv2.GaussianBlur(roi, (radius, radius), 0)
