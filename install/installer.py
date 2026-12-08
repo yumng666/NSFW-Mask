@@ -176,25 +176,143 @@ def _detect_installed(path: str) -> dict | None:
     return {"path": path, "version": version, "gpu": gpu, "model": model}
 
 
+def _registry_install_path() -> str:
+    """读取上次安装记录的路径（新版安装/更新会写入）。"""
+    try:
+        import winreg
+
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, r"Software\\NSFW-Mask") as k:
+            return str(winreg.QueryValueEx(k, "InstallPath")[0])
+    except Exception:
+        return ""
+
+
+def _write_registry_install_path(target: str) -> None:
+    """记录安装路径，供以后的更新直接定位（reg.exe 在本机被安全策略禁用，
+    这里用 winreg 直接写注册表）。"""
+    try:
+        import winreg
+
+        with winreg.CreateKey(winreg.HKEY_CURRENT_USER, r"Software\\NSFW-Mask") as k:
+            winreg.SetValueEx(k, "InstallPath", 0, winreg.REG_SZ, target)
+            winreg.SetValueEx(k, "Version", 0, winreg.REG_SZ, APP_VERSION)
+    except Exception:
+        pass
+
+
+def _running_app_dir() -> str:
+    """若 NSFW Mask 正在运行，从窗口拿到进程 exe 所在目录（最准确的当前安装位置）。"""
+    try:
+        u32 = ctypes.windll.user32
+        u32.FindWindowW.restype = ctypes.c_void_p
+        hwnd = 0
+        for title in ("NSFW Mask", "NSFW Mask by yumng"):
+            hwnd = u32.FindWindowW(None, title)
+            if hwnd:
+                break
+        if not hwnd:
+            return ""
+        pid = ctypes.c_ulong()
+        u32.GetWindowThreadProcessId(ctypes.c_void_p(hwnd), ctypes.byref(pid))
+        k32 = ctypes.windll.kernel32
+        k32.OpenProcess.restype = ctypes.c_void_p
+        handle = k32.OpenProcess(0x1000, False, pid.value)  # QUERY_LIMITED_INFORMATION
+        if not handle:
+            return ""
+        try:
+            buf = ctypes.create_unicode_buffer(1024)
+            size = ctypes.c_ulong(1024)
+            if k32.QueryFullProcessImageNameW(
+                ctypes.c_void_p(handle), 0, buf, ctypes.byref(size)
+            ):
+                folder = os.path.dirname(buf.value)
+                # 只接受真正像 NSFW Mask 安装的目录（避免匹配到同名窗口）
+                if (
+                    os.path.exists(os.path.join(folder, "NSFW-Mask.exe"))
+                    or os.path.exists(os.path.join(folder, "backend", "app.py"))
+                ):
+                    return folder
+        finally:
+            k32.CloseHandle(ctypes.c_void_p(handle))
+    except Exception:
+        pass
+    return ""
+
+
+def _start_menu_links() -> list[str]:
+    links = []
+    appdata = os.environ.get("APPDATA", "")
+    if appdata:
+        base = os.path.join(appdata, "Microsoft", "Windows", "Start Menu", "Programs")
+        links.append(os.path.join(base, "NSFW Mask.lnk"))
+        links.append(os.path.join(base, "NSFW Mask", "NSFW Mask.lnk"))
+    programdata = os.environ.get("ProgramData", "")
+    if programdata:
+        base = os.path.join(programdata, "Microsoft", "Windows", "Start Menu", "Programs")
+        links.append(os.path.join(base, "NSFW Mask.lnk"))
+    return links
+
+
+def _drive_candidates() -> list[str]:
+    """各固定/可移动盘的常见目录（网络盘跳过，避免卡顿）。"""
+    out = []
+    try:
+        k32 = ctypes.windll.kernel32
+        mask = k32.GetLogicalDrives()
+        for i in range(26):
+            if not (mask >> i) & 1:
+                continue
+            root = f"{chr(65 + i)}:\\"
+            # 只跳过网络盘（DRIVE_REMOTE=4），固定盘/可移动盘都要查
+            if k32.GetDriveTypeW(ctypes.c_wchar_p(root)) == 4:
+                continue
+            out.append(os.path.join(root, "NSFW-Mask"))
+    except Exception:
+        pass
+    return out
+
+
 def _find_existing() -> dict | None:
-    """查找已安装的 NSFW Mask：默认路径 → 桌面快捷方式 → 常见目录。"""
-    candidates = []
+    """查找已安装的 NSFW Mask，按可靠性排序：
+    1) 上次安装记录（注册表）
+    2) 正在运行的进程目录
+    3) 桌面 / 开始菜单快捷方式
+    4) 默认路径、各盘根目录、Program Files
+    """
+    candidates: list[str] = []
+
+    reg_path = _registry_install_path()
+    if reg_path:
+        candidates.append(reg_path)
+
+    running = _running_app_dir()
+    if running:
+        candidates.append(running)
+
+    home = os.environ.get("USERPROFILE", os.path.expanduser("~"))
+    desktop_dirs = [
+        os.path.join(home, "Desktop"),
+        os.path.join(home, "桌面"),
+        os.path.join(home, "OneDrive", "Desktop"),
+        os.path.join(home, "OneDrive", "桌面"),
+    ]
+    desktop_lnks = [os.path.join(d, "NSFW Mask.lnk") for d in desktop_dirs]
+    for lnk in desktop_lnks + _start_menu_links():
+        if os.path.exists(lnk):
+            target = _shortcut_target(lnk)
+            if target:
+                candidates.append(target)
+
     if TARGET:
         candidates.append(TARGET)
-    desktop = os.path.join(
-        os.environ.get("USERPROFILE", os.path.expanduser("~")), "Desktop"
-    )
-    lnk = os.path.join(desktop, "NSFW Mask.lnk")
-    if os.path.exists(lnk):
-        target = _shortcut_target(lnk)
-        if target:
-            candidates.append(target)
+    candidates.extend(_drive_candidates())
     program_files = os.environ.get("ProgramFiles", "")
     local_appdata = os.environ.get("LOCALAPPDATA", "")
     if program_files:
         candidates.append(os.path.join(program_files, "NSFW-Mask"))
     if local_appdata:
         candidates.append(os.path.join(local_appdata, "NSFW-Mask"))
+
     seen = set()
     for cand in candidates:
         norm = os.path.normcase(os.path.abspath(cand))
@@ -594,6 +712,7 @@ def _install(gpu: bool, model: str, target: str, shortcut: bool, run_after: bool
         create_shortcut(target)
 
     write_manifest(target, gpu, model)
+    _write_registry_install_path(target)
     phase_ui("done", "更新完成" if update else "安装完成")
     log_ui(f"全部完成！安装位置：{target}", "ok")
     if update:
@@ -646,6 +765,14 @@ PAGE = """<!DOCTYPE html>
   label.chk input { accent-color:#2563eb; }
   .note { color:#64748b; font-size:12px; }
   .hidden { display:none; }
+  .modal { position:fixed; inset:0; background:rgba(5,10,20,.72);
+           display:flex; align-items:center; justify-content:center; z-index:50; }
+  .modal.hidden { display:none; }
+  .modal-box { width:min(560px, 88vw); background:#131d31; color:#e2e8f0;
+               border:1px solid #2b426b; border-radius:12px; padding:20px 22px; }
+  .modal-box h3 { margin:0 0 10px; font-size:16px; font-weight:500; }
+  .modal-box ul { margin:0 0 12px; padding-left:20px; color:#cbd5e1; font-size:13px; line-height:1.7; }
+  .modal-box .row { justify-content:flex-end; gap:10px; margin-top:6px; }
   a { color:#60a5fa; }
 </style></head><body>
 <header>
@@ -687,6 +814,18 @@ PAGE = """<!DOCTYPE html>
   </div>
   <div class="phase" id="phase"></div>
   <div id="log" class="hidden"></div>
+  <div class="modal hidden" id="confirmModal">
+    <div class="modal-box">
+      <h3>确认更新设置</h3>
+      <p class="note" style="margin:0 0 8px">检测到以下设置改动，更新时会替换：</p>
+      <ul id="confirmChanges"></ul>
+      <p class="note" style="margin:0 0 4px">程序文件按版本差异增量替换；运行环境、API 密钥与输出图片保留。</p>
+      <div class="row">
+        <button class="btn primary" id="btnConfirmYes">确认</button>
+        <button class="btn" id="btnConfirmNo">取消</button>
+      </div>
+    </div>
+  </div>
   <div class="row hidden" id="dlRow">
     <span class="note">未检测到 Python 3.10+：</span>
     <button class="btn" onclick="pywebview.api.open_python_download()">打开 Python 下载页</button>
@@ -782,9 +921,9 @@ function highlight() {
   document.getElementById('btnGpu').style.background =
     chosenGpu === true ? '#241a4d' : '#16233f';
   document.getElementById('btnCpu').style.borderColor =
-    chosenGpu === false ? '#2b426b' : '#2b426b';
+    chosenGpu === false ? '#7c3aed' : '#2b426b';
   document.getElementById('btnCpu').style.background =
-    chosenGpu === false ? '#16233f' : '#16233f';
+    chosenGpu === false ? '#241a4d' : '#16233f';
 }
 let chosenModel = '320n';
 const MODEL_DESC = {
@@ -808,10 +947,30 @@ function pickDir() {
     if (p) document.getElementById('installPath').value = p;
   });
 }
-function beginInstall() {
+function samePath(a, b) {
+  return (a || '').toLowerCase().replace(/[\\/]+$/, '') ===
+    (b || '').toLowerCase().replace(/[\\/]+$/, '');
+}
+
+/** 与已安装版本对比，返回改动列表；null 表示按全新安装处理 */
+function collectChanges() {
   const path = document.getElementById('installPath').value.trim();
-  if (!path) { alert('请选择安装位置'); return; }
-  if (chosenGpu === null) { alert('请选择显卡模式'); return; }
+  if (!existingInstall || !samePath(path, existingInstall.path)) return null;
+  const changes = [];
+  if (chosenGpu !== existingInstall.gpu) {
+    changes.push('显卡模式：' + (existingInstall.gpu ? 'NVIDIA GPU 加速' : '仅 CPU') +
+      ' → ' + (chosenGpu ? 'NVIDIA GPU 加速' : '仅 CPU'));
+  }
+  if (chosenModel !== existingInstall.model) {
+    let line = '检测模型：' + existingInstall.model + ' → ' + chosenModel;
+    if (chosenModel === '640m') line += '（将释放/下载模型文件）';
+    changes.push(line);
+  }
+  return changes;
+}
+
+function doInstall() {
+  const path = document.getElementById('installPath').value.trim();
   document.getElementById('btnInstall').disabled = true;
   document.getElementById('btnGpu').disabled = true;
   document.getElementById('btnCpu').disabled = true;
@@ -820,6 +979,26 @@ function beginInstall() {
   const shortcut = document.getElementById('chkShortcut').checked;
   const runAfter = document.getElementById('chkRun').checked;
   pywebview.api.start_install(chosenGpu, path, shortcut, runAfter, chosenModel);
+}
+
+function beginInstall() {
+  const path = document.getElementById('installPath').value.trim();
+  if (!path) { alert('请选择安装位置'); return; }
+  if (chosenGpu === null) { alert('请选择显卡模式'); return; }
+  const changes = collectChanges();
+  if (changes && changes.length > 0) {
+    // 与旧版本相比改动了模式或模型：先让用户确认再替换
+    const list = document.getElementById('confirmChanges');
+    list.textContent = '';
+    changes.forEach((text) => {
+      const li = document.createElement('li');
+      li.textContent = text;
+      list.appendChild(li);
+    });
+    document.getElementById('confirmModal').classList.remove('hidden');
+    return;
+  }
+  doInstall();
 }
 window.addEventListener('pywebviewready', async () => {
   const info = JSON.parse(await pywebview.api.env_check());
@@ -832,6 +1011,13 @@ window.addEventListener('pywebviewready', async () => {
   document.getElementById('btn320').onclick = () => { chosenModel = '320n'; modelHighlight(); };
   document.getElementById('btn640').onclick = () => { chosenModel = '640m'; modelHighlight(); };
   document.getElementById('btnInstall').onclick = beginInstall;
+  document.getElementById('btnConfirmYes').onclick = () => {
+    document.getElementById('confirmModal').classList.add('hidden');
+    doInstall();
+  };
+  document.getElementById('btnConfirmNo').onclick = () => {
+    document.getElementById('confirmModal').classList.add('hidden');
+  };
 });
 </script></body></html>"""
 
