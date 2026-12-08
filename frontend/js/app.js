@@ -206,6 +206,9 @@
       radio.checked = true;
       radio.dispatchEvent(new Event('change', { bubbles: true }));
     }
+    // 启动恢复设置时 change 监听可能尚未绑定，这里直接同步依赖模式的
+    // 控件显隐（此前只有线条/纯色模式才显示线条颜色）
+    colorPickerContainer.classList.toggle('hidden', mode !== 'line');
     if (s.intensity) intensity.value = s.intensity;
     intensityVal.textContent = intensity.value;
     if (s.color) solidColor.value = s.color;
