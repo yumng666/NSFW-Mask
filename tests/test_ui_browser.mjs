@@ -690,6 +690,30 @@ try {
     await sleep(80);
   }
 
+  /** 画一个闭合圈：终点回到起点，触发「闭合路径填充」（v2.2.0 新交互） */
+  async function paintClosedLoop(cx, cy, radius) {
+    const steps = 16;
+    const pt = (i) => ({
+      x: cx + Math.cos((i / steps) * Math.PI * 2) * radius,
+      y: cy + Math.sin((i / steps) * Math.PI * 2) * radius,
+    });
+    const start = pt(0);
+    await cdp.send('Input.dispatchMouseEvent', {
+      type: 'mousePressed', x: start.x, y: start.y, button: 'left', clickCount: 1, buttons: 1,
+    });
+    for (let i = 1; i <= steps; i += 1) {
+      const p = pt(i);
+      await cdp.send('Input.dispatchMouseEvent', {
+        type: 'mouseMoved', x: p.x, y: p.y, button: 'left', buttons: 1,
+      });
+      await sleep(16);
+    }
+    await cdp.send('Input.dispatchMouseEvent', {
+      type: 'mouseReleased', x: start.x, y: start.y, button: 'left', clickCount: 1, buttons: 0,
+    });
+    await sleep(160);
+  }
+
   // 画布滚动进可视区后取坐标（CDP 用的是视口坐标）
   const rectJson = await cdp.eval(`
     (() => {
@@ -710,12 +734,29 @@ try {
   );
   await sleep(120);
 
+  // v2.2.0：开放式线条不再生效 —— 先画一笔直线，重打码应覆盖 0 像素
   await paintStroke(
     { x: rect.x + rect.w * 0.3, y: rect.y + rect.h * 0.3 },
     { x: rect.x + rect.w * 0.5, y: rect.y + rect.h * 0.45 }
   );
+  await cdp.eval("document.getElementById('editorApply').click()");
+  let openStatus = '';
+  for (let i = 0; i < 200; i += 1) {
+    openStatus = await cdp.eval("document.getElementById('editorStatus').textContent");
+    if (openStatus.includes('已按你的遮罩')) break;
+    await sleep(250);
+  }
+  const openMatch = openStatus.match(/覆盖 ([\d,]+) 个像素/);
+  const openPixels = openMatch ? Number(openMatch[1].replace(/,/g, '')) : -1;
+  check('开放式线条不产生遮罩（覆盖 0 像素）', openPixels === 0, true);
 
-  // 重新打码
+  // 再用闭合圈验证填充生效
+  await cdp.eval("document.getElementById('editorClear').click()");
+  await sleep(100);
+  await paintClosedLoop(
+    rect.x + rect.w * 0.4, rect.y + rect.h * 0.4,
+    Math.min(rect.w, rect.h) * 0.12
+  );
   await cdp.eval("document.getElementById('editorApply').click()");
   let applyStatus = '';
   for (let i = 0; i < 200; i += 1) {
@@ -727,7 +768,7 @@ try {
 
   const pixelMatch = applyStatus.match(/覆盖 ([\d,]+) 个像素/);
   const paintedPixels = pixelMatch ? Number(pixelMatch[1].replace(/,/g, '')) : 0;
-  check('涂抹区域被实际打码（像素数 > 0）', paintedPixels > 0, true);
+  check('闭合圈内部被实际打码（像素数 > 0）', paintedPixels > 0, true);
   check(
     '打码面积远小于整张图（不是糊一大片）',
     paintedPixels < 800 * 600 * 0.5,

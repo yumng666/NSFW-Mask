@@ -25,6 +25,7 @@ import glob
 import os
 import re
 import shutil
+import sys
 import time
 import uuid
 from contextlib import asynccontextmanager
@@ -937,6 +938,30 @@ async def local_key(request: Request):
     if client not in ("127.0.0.1", "::1", "localhost"):
         raise HTTPException(status_code=403, detail="仅限本机访问。")
     return {"api_key": secrets_store.api_key}
+
+
+@app.post("/api/open-output")
+async def open_output_dir(request: Request, api_key: str = Depends(verify_api_key)):
+    """在资源管理器里打开输出目录（仅限本机回环请求）。
+
+    桌面端「打开输出文件夹」按钮使用；只打开固定的 OUTPUT_DIR，
+    不接受任意路径，避免被用作本机文件浏览器入口。
+    """
+    client = request.client.host if request.client else ""
+    if client not in ("127.0.0.1", "::1", "localhost"):
+        raise HTTPException(status_code=403, detail="仅限本机访问。")
+    config.OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
+    try:
+        if sys.platform == "win32":
+            os.startfile(str(config.OUTPUT_DIR))  # noqa: S606
+        else:
+            import subprocess
+
+            opener = "open" if sys.platform == "darwin" else "xdg-open"
+            subprocess.Popen([opener, str(config.OUTPUT_DIR)])
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=f"打开目录失败：{exc}")
+    return {"ok": True, "path": str(config.OUTPUT_DIR)}
 
 
 @app.get("/api/files/{file_path:path}")

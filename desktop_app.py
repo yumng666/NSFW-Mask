@@ -255,6 +255,20 @@ def _set_window_icon(window) -> None:
     threading.Thread(target=try_set, daemon=True).start()
 
 
+def _system_ui_lang() -> str:
+    """系统界面语言 → zh / ja / en（其他语言一律 en）。"""
+    try:
+        langid = int(ctypes.windll.kernel32.GetUserDefaultUILanguage())
+    except Exception:
+        return "en"
+    primary = langid & 0x3FF
+    if primary == 0x04:      # 中文（简/繁）
+        return "zh"
+    if primary == 0x11:      # 日语
+        return "ja"
+    return "en"
+
+
 def _system_is_light() -> bool:
     """读取系统"应用主题"：True = 浅色模式。失败时按深色处理。"""
     try:
@@ -291,7 +305,7 @@ def _dress_titlebar(delay: float = 0.4) -> None:
     DWMWA_BORDER_COLOR 实测不生效）。改为让系统按深浅色模式原生绘制
     标题栏（深色=深灰、浅色=白），配合页面主题自动跟随 —— 无白边。
     """
-    title = "NSFW Mask by yumng"
+    title = "NSFW Mask"
 
     def run() -> None:
         try:
@@ -335,7 +349,7 @@ def main() -> None:
 
     # 系统原生标题栏；窗口秒开（加载页），后端就绪后自动切换页面
     window = webview.create_window(
-        "NSFW Mask by yumng",
+        "NSFW Mask",
         html=LOADING_HTML,
         width=1280,
         height=860,
@@ -356,7 +370,7 @@ def main() -> None:
             threading.Thread(target=server.run, daemon=True).start()
             if wait_ready(port):
                 # 带 cache-bust：绕过 WebView2 可能残留的旧页面缓存
-                window.load_url(f"http://127.0.0.1:{port}/?v={int(time.time())}")
+                window.load_url(f"http://127.0.0.1:{port}/?v={int(time.time())}&lang={_system_ui_lang()}")
                 # 页面已可操作：后台预热模型（640m 检测器 + ViT 分类器 + SAM，
                 # 共约 800MB）—— 用户还在选图时加载完，首次处理无需等待。
                 def _warmup() -> None:

@@ -86,6 +86,10 @@ const I18N = {
     download_all_partial: '保存完成：成功 {ok} 张，失败 {fail} 张',
     download_all_started: '已开始下载 {n} 张打码结果',
     start_over: '清空重来',
+    saved_to_output: '处理结果已保存至 output 文件夹内',
+    open_output: '打开输出文件夹',
+    open_output_fail: '打开输出文件夹失败：',
+    editor_draw_hint: '画出一个闭合圈：松开时圈内区域会被涂上遮罩。',
 
     editor_title: '手动调整遮罩',
     editor_hint: '自动分割靠颜色边界工作，当部位与周围皮肤颜色接近时它会找不到边界。这里可以直接涂出要遮的范围 —— ',
@@ -263,6 +267,10 @@ const I18N = {
     download_all_partial: 'Saved: {ok} OK, {fail} failed',
     download_all_started: 'Downloading {n} censored image(s)',
     start_over: 'Start over',
+    saved_to_output: 'Results are saved in the output folder',
+    open_output: 'Open output folder',
+    open_output_fail: 'Failed to open output folder: ',
+    editor_draw_hint: 'Draw a closed loop: the enclosed area is masked on release.',
 
     editor_title: 'Manual mask editor',
     editor_hint: 'Automatic segmentation works on color boundaries and fails when the part looks like the surrounding skin. Paint the area to censor here — ',
@@ -440,6 +448,10 @@ const I18N = {
     download_all_partial: '保存完了：成功 {ok} 枚、失敗 {fail} 枚',
     download_all_started: '{n}枚のダウンロードを開始しました',
     start_over: 'クリア',
+    saved_to_output: '処理結果は output フォルダに保存されました',
+    open_output: '出力フォルダを開く',
+    open_output_fail: '出力フォルダを開けませんでした：',
+    editor_draw_hint: '閉じた線を描いてください：離すと囲まれた範囲がマスクされます。',
 
     editor_title: '手動マスク編集',
     editor_hint: '自動分割は色の境界に依存するため、部位と周囲の肌の色が近いと境界を見つけられません。ここに直接塗ってください —— ',
@@ -545,7 +557,19 @@ function detectLang() {
   return 'en';
 }
 
-let currentLang = localStorage.getItem(LANG_KEY) || detectLang();
+// 桌面端由外壳按系统语言注入 ?lang=zh|ja|en；用户手动切换过语言时
+// localStorage 优先（尊重手动选择），手机端无该参数时维持原检测逻辑。
+function urlLang() {
+  try {
+    const v = new URLSearchParams(location.search).get('lang');
+    if (v && I18N[v]) return v;
+  } catch (err) {
+    /* 忽略 */
+  }
+  return null;
+}
+
+let currentLang = localStorage.getItem(LANG_KEY) || urlLang() || detectLang();
 if (!I18N[currentLang]) currentLang = 'zh';
 
 function t(key, params) {

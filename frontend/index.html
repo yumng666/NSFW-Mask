@@ -190,6 +190,9 @@
       <div id="brushCursor" class="brush-cursor hidden" aria-hidden="true"></div>
     </div>
     <p class="hint" id="editorStatus">上传图片后即可在此手动调整遮罩。</p>
+    <div class="editor-actions">
+      <button id="resetBtn" type="button" class="primary-btn" data-i18n="start_over">清空重来</button>
+    </div>
   </div>
 </section>
   </div>
@@ -201,6 +204,8 @@
         <img id="processedImg" class="fade" data-i18n-alt="result_img_alt" alt="打码后的图片">
         <div id="blurOverlay" class="overlay fade"></div>
       </div>
+      <p class="hint output-hint" data-i18n="saved_to_output">处理结果已保存至 output 文件夹内</p>
+      <button id="openOutputBtn" class="primary-btn small" type="button" data-i18n="open_output">打开输出文件夹</button>
     </figure>
   </div>
 
@@ -221,7 +226,6 @@
     <!-- 下载按钮按需求隐藏（元素保留，避免 JS 引用中断）；结果文件仍在 output/ 目录 -->
     <a id="downloadBtn" class="primary-btn hidden" href="#" download data-i18n="download">下载打码结果</a>
     <button id="downloadAllBtn" class="primary-btn hidden" type="button" data-i18n="download_all">下载全部打码结果</button>
-    <button id="resetBtn" type="button" class="primary-btn" data-i18n="start_over">清空重来</button>
   </div>
 </section>
 

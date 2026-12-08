@@ -566,6 +566,14 @@ select:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
   pointer-events: none;
 }
 
+/* 「清空重来」位于左栏状态文字下方（与左栏同宽） */
+.editor-actions { margin-top: 10px; display: flex; }
+.editor-actions .primary-btn { width: 100%; }
+
+/* 打码结果下方的保存提示与「打开输出文件夹」 */
+.output-hint { margin: 10px 0 6px; }
+#openOutputBtn { margin-top: 2px; }
+
 /* 笔刷光标：与笔刷大小一致的圆圈（带中心点），替代系统十字光标 */
 .brush-cursor {
   position: absolute;

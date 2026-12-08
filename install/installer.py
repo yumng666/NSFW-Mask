@@ -49,6 +49,9 @@ EMBED_ITEMS = [
     "NSFW-Mask.exe",
 ]
 
+APP_VERSION = "2.2.0"
+MANIFEST_NAME = "install_manifest.json"
+
 TARGET_DEFAULT = os.path.join(
     os.environ.get("LOCALAPPDATA", os.path.expanduser("~")), "NSFW-Mask"
 )
@@ -115,6 +118,189 @@ def python_too_new(ver: str) -> bool:
 
 def detect_gpu() -> bool:
     return bool(shutil.which("nvidia-smi"))
+
+
+def _shortcut_target(lnk: str) -> str:
+    """解析桌面快捷方式指向的目录（失败返回空串）。"""
+    try:
+        ps = (
+            "$s=(New-Object -ComObject WScript.Shell).CreateShortcut('"
+            + lnk + "'); $s.TargetPath"
+        )
+        out = subprocess.run(
+            ["powershell", "-NoProfile", "-Command", ps],
+            capture_output=True, text=True, timeout=30,
+            stdin=subprocess.DEVNULL,
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+        )
+        target = (out.stdout or "").strip()
+        if target and os.path.isfile(target):
+            return os.path.dirname(target)
+    except Exception:
+        pass
+    return ""
+
+
+def _detect_installed(path: str) -> dict | None:
+    """判断 path 下是否是一份 NSFW Mask 安装，返回推断出的配置。"""
+    if not path or not os.path.isdir(path):
+        return None
+    marker_app = os.path.join(path, "backend", "app.py")
+    marker_exe = os.path.join(path, "NSFW-Mask.exe")
+    if not (os.path.exists(marker_app) or os.path.exists(marker_exe)):
+        return None
+
+    version = "未知"
+    manifest = os.path.join(path, MANIFEST_NAME)
+    if os.path.exists(manifest):
+        try:
+            with open(manifest, encoding="utf-8") as f:
+                version = json.load(f).get("version") or "未知"
+        except Exception:
+            pass
+
+    gpu = False
+    sp = os.path.join(path, "venv", "Lib", "site-packages")
+    torch_dir = os.path.join(sp, "torch")
+    if os.path.isdir(torch_dir):
+        try:
+            with open(os.path.join(torch_dir, "version.py"),
+                      encoding="utf-8", errors="ignore") as f:
+                gpu = "+cu" in f.read()
+        except Exception:
+            pass
+        if not gpu and os.path.isdir(os.path.join(sp, "nvidia")):
+            gpu = True
+
+    model = "640m" if os.path.exists(os.path.join(path, "models", "640m.onnx")) else "320n"
+    return {"path": path, "version": version, "gpu": gpu, "model": model}
+
+
+def _find_existing() -> dict | None:
+    """查找已安装的 NSFW Mask：默认路径 → 桌面快捷方式 → 常见目录。"""
+    candidates = []
+    if TARGET:
+        candidates.append(TARGET)
+    desktop = os.path.join(
+        os.environ.get("USERPROFILE", os.path.expanduser("~")), "Desktop"
+    )
+    lnk = os.path.join(desktop, "NSFW Mask.lnk")
+    if os.path.exists(lnk):
+        target = _shortcut_target(lnk)
+        if target:
+            candidates.append(target)
+    program_files = os.environ.get("ProgramFiles", "")
+    local_appdata = os.environ.get("LOCALAPPDATA", "")
+    if program_files:
+        candidates.append(os.path.join(program_files, "NSFW-Mask"))
+    if local_appdata:
+        candidates.append(os.path.join(local_appdata, "NSFW-Mask"))
+    seen = set()
+    for cand in candidates:
+        norm = os.path.normcase(os.path.abspath(cand))
+        if norm in seen:
+            continue
+        seen.add(norm)
+        info = _detect_installed(cand)
+        if info:
+            return info
+    return None
+
+
+def _prune_extra_files(target_dir: str, src_dir: str) -> int:
+    """删除旧目录中"新版本已不存在"的程序文件（只在该程序目录范围内）。"""
+    removed = 0
+    for root, dirs, files in os.walk(target_dir):
+        if "__pycache__" in root:
+            continue
+        rel = os.path.relpath(root, target_dir)
+        src_sub = os.path.join(src_dir, rel) if rel != "." else src_dir
+        for name in files:
+            if name.endswith(".pyc"):
+                continue
+            if not os.path.exists(os.path.join(src_sub, name)):
+                try:
+                    os.unlink(os.path.join(root, name))
+                    removed += 1
+                except Exception:
+                    pass
+    return removed
+
+
+def mirror_program_files(target: str, include_640m: bool = False) -> None:
+    """增量更新：覆盖新包程序文件，删除旧包多余文件，保留 venv/models/data/output。"""
+    log_ui(f"增量更新程序文件到 {target}")
+    items = list(EMBED_ITEMS)
+    if include_640m:
+        items.append(os.path.join("models", "640m.onnx"))
+    removed_total = 0
+    written = 0
+    for item in items:
+        src = os.path.join(RESOURCE_BASE, item)
+        dst = os.path.join(target, item)
+        if not os.path.exists(src):
+            continue
+        if os.path.isdir(src):
+            for root, dirs, files in os.walk(src):
+                if "__pycache__" in root:
+                    continue
+                rel = os.path.relpath(root, src)
+                dst_dir = os.path.join(dst, rel) if rel != "." else dst
+                os.makedirs(dst_dir, exist_ok=True)
+                for name in files:
+                    if name.endswith(".pyc"):
+                        continue
+                    shutil.copy2(os.path.join(root, name),
+                                 os.path.join(dst_dir, name))
+                    written += 1
+            removed_total += _prune_extra_files(dst, src)
+        else:
+            os.makedirs(os.path.dirname(dst), exist_ok=True)
+            shutil.copy2(src, dst)
+            written += 1
+    for root, dirs, files in os.walk(target):
+        if "venv" in root.split(os.sep):
+            continue
+        if os.path.basename(root) == "__pycache__":
+            try:
+                shutil.rmtree(root, ignore_errors=True)
+            except Exception:
+                pass
+    log_ui(f"程序文件已更新（写入 {written} 个，删除旧文件 {removed_total} 个）", "ok")
+
+
+def write_manifest(target: str, gpu: bool, model: str) -> None:
+    """记录安装清单，供以后的更新做更精确的对比。"""
+    files = []
+    for item in list(EMBED_ITEMS) + [os.path.join("models", "640m.onnx")]:
+        root = os.path.join(target, item)
+        if os.path.isdir(root):
+            for sub_root, _dirs, names in os.walk(root):
+                if "__pycache__" in sub_root:
+                    continue
+                for name in names:
+                    rel = os.path.relpath(os.path.join(sub_root, name), target)
+                    try:
+                        files.append({"path": rel, "size": os.path.getsize(os.path.join(sub_root, name))})
+                    except Exception:
+                        pass
+        elif os.path.exists(root):
+            try:
+                files.append({"path": item, "size": os.path.getsize(root)})
+            except Exception:
+                pass
+    manifest = {
+        "version": APP_VERSION,
+        "installed_at": time.strftime("%Y-%m-%d %H:%M:%S"),
+        "gpu": bool(gpu),
+        "model": model,
+        "files": files,
+    }
+    try:
+        with open(os.path.join(target, MANIFEST_NAME), "w", encoding="utf-8") as f:
+            json.dump(manifest, f, ensure_ascii=False, indent=1)
+    except Exception as exc:
+        log_ui(f"写入安装清单失败（不影响使用）：{exc}", "error")
 
 
 def extract_program_files(target: str, include_640m: bool = False) -> None:
@@ -198,13 +384,21 @@ class Api:
 
     def env_check(self) -> str:
         py, ver = find_python()
+        existing = _find_existing()
         return json.dumps({
             "python_found": py is not None,
             "python_ver": ver,
             "python_warn": python_too_new(ver) if py else False,
             "gpu": detect_gpu(),
-            "default_path": TARGET,
+            "default_path": existing["path"] if existing else TARGET,
+            "existing": existing,
+            "app_version": APP_VERSION,
         })
+
+    def check_path(self, path: str = "") -> str:
+        """探测指定目录是否是一份已安装的 NSFW Mask（供手动选择路径时用）。"""
+        info = _detect_installed(path or "")
+        return json.dumps(info)
 
     def open_python_download(self) -> None:
         webbrowser.open(PYTHON_DOWNLOAD)
@@ -325,36 +519,52 @@ def _download_640m(target: str) -> bool:
 def _install(gpu: bool, model: str, target: str, shortcut: bool, run_after: bool) -> None:
     os.makedirs(target, exist_ok=True)
 
-    phase_ui("extract", "释放程序文件…")
-    extract_program_files(target, include_640m=(model == "640m"))
+    # 自动判定增量更新：目标目录已是一份安装（有 backend/app.py 或启动器）
+    existing = _detect_installed(target)
+    update = existing is not None
+    if update:
+        log_ui(f"检测到已安装版本（{existing['version']}），执行增量更新", "ok")
 
-    py, ver = find_python()
-    if not py:
-        phase_ui("error", "未找到 Python 3.10+")
-        log_ui("未检测到 Python 3.10+，请先安装 Python 并勾选 Add to PATH。", "error")
-        return
-    log_ui(f"使用 Python {ver}（{py}）")
+    if update:
+        phase_ui("extract", "增量更新程序文件…")
+        mirror_program_files(target, include_640m=(model == "640m"))
+    else:
+        phase_ui("extract", "释放程序文件…")
+        extract_program_files(target, include_640m=(model == "640m"))
 
-    phase_ui("venv", "创建虚拟环境…")
-    venv_dir = os.path.join(target, "venv")
-    py_parts = py.split(" ")
-    _run_step("创建 venv", py_parts + ["-m", "venv", venv_dir], cwd=target)
-    vpy = os.path.join(venv_dir, "Scripts", "python.exe")
-    if not os.path.exists(vpy):
-        raise RuntimeError("venv 创建异常：未找到 venv\\Scripts\\python.exe")
+    vpy = os.path.join(target, "venv", "Scripts", "python.exe")
+    need_env = not (update and os.path.exists(vpy))
 
-    phase_ui("pip", "安装依赖（几分钟，取决于网络）…")
-    req = "requirements-gpu.txt" if gpu else "requirements.txt"
-    code, tail = _run_step("安装依赖",
-                           [vpy, "-m", "pip", "install", "-r", req, "-i", PIP_MIRROR],
-                           cwd=target)
-    if code != 0:
-        log_ui("镜像源安装失败，改用官方源重试…", "error")
-        code, tail = _run_step("安装依赖（官方源）",
-                               [vpy, "-m", "pip", "install", "-r", req],
+    if need_env:
+        py, ver = find_python()
+        if not py:
+            phase_ui("error", "未找到 Python 3.10+")
+            log_ui("未检测到 Python 3.10+，请先安装 Python 并勾选 Add to PATH。", "error")
+            return
+        log_ui(f"使用 Python {ver}（{py}）")
+
+        phase_ui("venv", "创建虚拟环境…")
+        venv_dir = os.path.join(target, "venv")
+        py_parts = py.split(" ")
+        _run_step("创建 venv", py_parts + ["-m", "venv", venv_dir], cwd=target)
+        if not os.path.exists(vpy):
+            raise RuntimeError("venv 创建异常：未找到 venv\\Scripts\\python.exe")
+
+        phase_ui("pip", "安装依赖（几分钟，取决于网络）…")
+        req = "requirements-gpu.txt" if gpu else "requirements.txt"
+        code, tail = _run_step("安装依赖",
+                               [vpy, "-m", "pip", "install", "-r", req, "-i", PIP_MIRROR],
                                cwd=target)
         if code != 0:
-            raise RuntimeError("依赖安装失败，pip 输出末尾：\n" + "\n".join(tail))
+            log_ui("镜像源安装失败，改用官方源重试…", "error")
+            code, tail = _run_step("安装依赖（官方源）",
+                                   [vpy, "-m", "pip", "install", "-r", req],
+                                   cwd=target)
+            if code != 0:
+                raise RuntimeError("依赖安装失败，pip 输出末尾：\n" + "\n".join(tail))
+    else:
+        phase_ui("venv", "保留现有运行环境（增量更新跳过依赖安装）")
+        log_ui("已检测到可用的 venv，跳过虚拟环境与依赖安装（更新更快）。", "ok")
 
     if model == "640m":
         builtin = os.path.join(target, "models", "640m.onnx")
@@ -362,25 +572,32 @@ def _install(gpu: bool, model: str, target: str, shortcut: bool, run_after: bool
             phase_ui("model", "检测模型：640m 增强版（安装器内置，无需下载）")
             log_ui("已内置 640m 检测模型（约 99 MB），离线即用。", "ok")
         else:
-            # 旧版安装器未内嵌时走网络下载兜底
             phase_ui("model", "下载 640m 检测模型（约 100 MB，检出更强）…")
             if not _download_640m(target):
                 log_ui("已降级为 320n 轻量模型（安装继续，不影响使用）。", "error")
 
-    phase_ui("key", "生成 API 密钥…")
-    key_script = (
-        "from backend import config; from backend.security import SecretStore; "
-        "config.ensure_dirs(); "
-        "SecretStore(config.API_KEY_FILE, config.SIGNING_KEY_FILE).api_key"
-    )
-    _run_step("生成密钥", [vpy, "-c", key_script], cwd=target)
+    key_file = os.path.join(target, "data", "api_key")
+    if update and os.path.exists(key_file):
+        phase_ui("key", "保留现有 API 密钥")
+        log_ui("已有 API 密钥，增量更新保留不变。", "ok")
+    else:
+        phase_ui("key", "生成 API 密钥…")
+        key_script = (
+            "from backend import config; from backend.security import SecretStore; "
+            "config.ensure_dirs(); "
+            "SecretStore(config.API_KEY_FILE, config.SIGNING_KEY_FILE).api_key"
+        )
+        _run_step("生成密钥", [vpy, "-c", key_script], cwd=target)
 
     if shortcut:
-        phase_ui("shortcut", "创建桌面快捷方式…")
+        phase_ui("shortcut", "创建/更新桌面快捷方式…")
         create_shortcut(target)
 
-    phase_ui("done", "安装完成")
+    write_manifest(target, gpu, model)
+    phase_ui("done", "更新完成" if update else "安装完成")
     log_ui(f"全部完成！安装位置：{target}", "ok")
+    if update:
+        log_ui("增量更新完成：运行环境、模型与输出图片均保留。", "ok")
     if run_after:
         log_ui("正在启动 NSFW Mask…", "ok")
         launch_app(target)
@@ -432,7 +649,7 @@ PAGE = """<!DOCTYPE html>
   a { color:#60a5fa; }
 </style></head><body>
 <header>
-  <h1>NSFW Mask 安装向导<span>by yumng</span></h1>
+  <h1>NSFW Mask 安装向导</h1>
   <p>单文件安装器：释放程序、创建运行环境、安装依赖（首次安装约需 2-5 GB 磁盘空间）</p>
 </header>
 <main>
@@ -478,6 +695,7 @@ PAGE = """<!DOCTYPE html>
 </main>
 <script>
 let chosenGpu = null;
+let existingInstall = null;   // 已安装版本信息（检测到旧版时用于增量更新）
 function appendLog(line, kind) {
   const box = document.getElementById('log');
   box.classList.remove('hidden');
@@ -508,11 +726,55 @@ function renderEnv(info) {
     document.getElementById('btnInstall').disabled = true;
     document.getElementById('installHint').textContent = '缺少 Python，无法安装';
   } else {
-    chosenGpu = info.gpu;  // 默认跟随检测结果，用户可改
+    // 检测到已安装版本：预填路径、预选显卡模式与检测模型，按钮改为"开始更新"
+    existingInstall = info.existing || null;
+    if (existingInstall) {
+      chosenGpu = !!existingInstall.gpu;
+      chosenModel = existingInstall.model || '320n';
+      document.getElementById('installPath').value = existingInstall.path;
+      document.getElementById('btnInstall').textContent = '开始更新';
+      document.getElementById('installHint').textContent =
+        '检测到已安装版本 ' + (existingInstall.version || '未知') +
+        '：增量更新只替换程序文件，保留运行环境、模型与输出图片';
+    } else {
+      chosenGpu = info.gpu;  // 默认跟随检测结果，用户可改
+      document.getElementById('btnInstall').textContent = '开始安装';
+      document.getElementById('installHint').textContent = '';
+    }
     highlight();
+    modelHighlight();
     document.getElementById('btnInstall').disabled = false;
-    document.getElementById('installHint').textContent = '';
   }
+}
+
+/** 路径改动后探测该目录是否已安装：是 → "开始更新"并预选配置；否 → "开始安装" */
+let pathProbeTimer = null;
+function refreshInstallMode() {
+  const path = (document.getElementById('installPath').value || '').trim();
+  const btn = document.getElementById('btnInstall');
+  const hint = document.getElementById('installHint');
+  if (pathProbeTimer) clearTimeout(pathProbeTimer);
+  if (!path) { btn.textContent = '开始安装'; hint.textContent = '请选择安装位置'; return; }
+  pathProbeTimer = setTimeout(async () => {
+    try {
+      const detected = JSON.parse(await pywebview.api.check_path(path));
+      existingInstall = detected || null;
+      if (detected) {
+        chosenGpu = !!detected.gpu;
+        chosenModel = detected.model || '320n';
+        highlight();
+        modelHighlight();
+        btn.textContent = '开始更新';
+        hint.textContent = '检测到已安装版本 ' + (detected.version || '未知') +
+          '：增量更新只替换程序文件，保留运行环境、模型与输出图片';
+      } else {
+        btn.textContent = '开始安装';
+        hint.textContent = '';
+      }
+    } catch (err) {
+      /* 探测失败保持当前文案 */
+    }
+  }, 400);
 }
 function highlight() {
   document.getElementById('btnGpu').style.borderColor =
@@ -564,6 +826,7 @@ window.addEventListener('pywebviewready', async () => {
   document.getElementById('installPath').value = info.default_path;
   renderEnv(info);
   modelHighlight();
+  document.getElementById('installPath').addEventListener('input', refreshInstallMode);
   document.getElementById('btnGpu').onclick = () => { chosenGpu = true; highlight(); };
   document.getElementById('btnCpu').onclick = () => { chosenGpu = false; highlight(); };
   document.getElementById('btn320').onclick = () => { chosenModel = '320n'; modelHighlight(); };

@@ -476,6 +476,7 @@
       editorReady = true;
       setEditorStatus(t('editor_ready'));
       await resetMaskToAuto();
+      scheduleAlign();
       console.debug('[editor] 初始化全部完成');
     } catch (err) {
       console.debug('[editor] 初始化失败', err && err.message);
@@ -492,63 +493,112 @@
     };
   }
 
-  function strokeTo(point) {
-    if (!lastPoint) {
-      lastPoint = point;
+  // 闭合路径填充：拖动时只显示预览轨迹，松开时若首尾相接（闭合）才把
+  // 圈内区域一次性填进遮罩；开放式线条不生效（按需求，不再逐段涂抹）。
+  let pathPoints = null;
+  let previewRaf = null;
+
+  function closeThreshold() {
+    // 首尾距离在此范围内视为闭合；笔刷大小兼作闭合容差（下限 20px）
+    return Math.max(20, Number(brushSize.value) || 40);
+  }
+
+  function drawPreview() {
+    renderEditor();
+    if (!pathPoints || pathPoints.length < 2) return;
+    ectx.save();
+    ectx.strokeStyle = 'rgba(255,255,255,0.92)';
+    ectx.lineWidth = 2;
+    ectx.lineJoin = 'round';
+    ectx.lineCap = 'round';
+    ectx.setLineDash([7, 5]);
+    ectx.beginPath();
+    ectx.moveTo(pathPoints[0].x, pathPoints[0].y);
+    for (let i = 1; i < pathPoints.length; i++) {
+      ectx.lineTo(pathPoints[i].x, pathPoints[i].y);
     }
-    const size = Number(brushSize.value) || 40;
-    // 擦除用 destination-out 直接抠掉 alpha；涂抹则画不透明的白
+    ectx.stroke();
+    ectx.setLineDash([]);
+    // 起点圈：圈内收尾即闭合（提示容差范围）
+    const first = pathPoints[0];
+    ectx.beginPath();
+    ectx.arc(first.x, first.y, closeThreshold() / 2, 0, Math.PI * 2);
+    ectx.strokeStyle = 'rgba(255,255,255,0.55)';
+    ectx.lineWidth = 1.5;
+    ectx.stroke();
+    ectx.restore();
+  }
+
+  function schedulePreview() {
+    if (previewRaf) return;
+    previewRaf = requestAnimationFrame(() => {
+      previewRaf = null;
+      drawPreview();
+    });
+  }
+
+  function fillClosedPath(points) {
     maskCtx.globalCompositeOperation =
       brushMode === 'erase' ? 'destination-out' : 'source-over';
-    maskCtx.strokeStyle = '#fff';
     maskCtx.fillStyle = '#fff';
-    maskCtx.lineWidth = size;
-    maskCtx.lineCap = 'round';
-    maskCtx.lineJoin = 'round';
-
     maskCtx.beginPath();
-    maskCtx.moveTo(lastPoint.x, lastPoint.y);
-    maskCtx.lineTo(point.x, point.y);
-    maskCtx.stroke();
-    // 单点点击时 lineTo 到同一点不会留下痕迹，补一个圆
-    if (lastPoint.x === point.x && lastPoint.y === point.y) {
-      maskCtx.beginPath();
-      maskCtx.arc(point.x, point.y, size / 2, 0, Math.PI * 2);
-      maskCtx.fill();
+    maskCtx.moveTo(points[0].x, points[0].y);
+    for (let i = 1; i < points.length; i++) {
+      maskCtx.lineTo(points[i].x, points[i].y);
     }
+    maskCtx.closePath();
+    maskCtx.fill();
     maskCtx.globalCompositeOperation = 'source-over';
-    lastPoint = point;
-    renderEditor();
+  }
+
+  function isClosedPath(points) {
+    if (!points || points.length < 8) return false;   // 点太少，误触/抖动
+    const first = points[0];
+    const last = points[points.length - 1];
+    return Math.hypot(last.x - first.x, last.y - first.y) <= closeThreshold();
   }
 
   editorCanvas.addEventListener('pointerdown', (event) => {
     if (!editorReady) return;
     event.preventDefault();
     // 合成事件（自动化测试）下 pointerId 可能不是活跃指针，捕获会抛异常。
-    // 捕获只是为了拖出画布时仍能收到事件，失败不影响涂抹本身。
+    // 捕获只是为了拖出画布时仍能收到事件，失败不影响绘制本身。
     try {
       editorCanvas.setPointerCapture(event.pointerId);
     } catch (err) {
       /* 忽略 */
     }
-    painting = true;
-    lastPoint = null;
     const p = pointerPos(event);
-    if (p) {
-      snapshotForUndo();
-      strokeTo(p);
-    }
+    if (!p) return;
+    painting = true;
+    lastPoint = null;          // 旧笔刷逻辑遗留，保留变量以兼容
+    pathPoints = [p];
+    setEditorStatus(t('editor_draw_hint'), false);
   });
 
   editorCanvas.addEventListener('pointermove', (event) => {
-    if (!painting) return;
+    if (!painting || !pathPoints) return;
     const p = pointerPos(event);
-    if (p) strokeTo(p);
+    if (!p) return;
+    // 过滤过近的点，降低预览重绘频率
+    const prev = pathPoints[pathPoints.length - 1];
+    if (prev && Math.hypot(p.x - prev.x, p.y - prev.y) < 3) return;
+    pathPoints.push(p);
+    schedulePreview();
   });
 
   const endStroke = () => {
+    if (!painting) return;
     painting = false;
     lastPoint = null;
+    if (pathPoints && isClosedPath(pathPoints)) {
+      snapshotForUndo();
+      fillClosedPath(pathPoints);
+      renderEditor();
+    } else {
+      renderEditor();          // 开放式线条：不生效，清除预览
+    }
+    pathPoints = null;
   };
   editorCanvas.addEventListener('pointerup', endStroke);
   editorCanvas.addEventListener('pointercancel', endStroke);
@@ -898,6 +948,51 @@
 
   // 打开页面时自动填写本机 API Key（等价于自动点一次"一键填写"）。
   // 桌面窗口 / 手机 App / 本机浏览器：填入成功后隐藏整排密钥控件；
+  // ---------------------------------------------------------------- 结果列对齐
+  // 需求：右侧「打码结果」标题与图片整体下移，图片顶部与左侧手动遮罩的
+  // 图片顶部平行。左栏高度随提示文字/工具栏变化，用脚本测量后设置
+  // margin-top（每次先清零再算，避免累积漂移）。
+  function alignResultToEditor() {
+    const compare = document.querySelector('.compare');
+    const stage = document.querySelector('.editor-stage');
+    const figure = compare ? compare.querySelector('figure') : null;
+    if (!compare || !stage || !figure) return;
+    const panel = document.getElementById('editorPanel');
+    figure.style.marginTop = '';
+    if (!panel || panel.classList.contains('hidden')) return;
+    const cr = compare.getBoundingClientRect();
+    const sr = stage.getBoundingClientRect();
+    const fr = figure.getBoundingClientRect();
+    const delta = Math.round((sr.top - cr.top) - (fr.top - cr.top));
+    if (delta > 0) figure.style.marginTop = delta + 'px';
+  }
+
+  let alignRaf = null;
+  function scheduleAlign() {
+    if (alignRaf) return;
+    alignRaf = requestAnimationFrame(() => {
+      alignRaf = null;
+      alignResultToEditor();
+    });
+  }
+  window.addEventListener('resize', scheduleAlign);
+
+  // ---------------------------------------------------------- 打开输出文件夹
+  const openOutputBtn = $('openOutputBtn');
+  if (openOutputBtn) {
+    openOutputBtn.addEventListener('click', async () => {
+      try {
+        const resp = await fetch('/api/open-output', {
+          method: 'POST',
+          headers: { 'X-API-KEY': currentKey() },
+        });
+        if (!resp.ok) throw new Error('HTTP ' + resp.status);
+      } catch (err) {
+        setStatus(t('open_output_fail') + err.message, 'error');
+      }
+    });
+  }
+
   // 远程访问等失败场景保持可见，按钮作为手动入口。失败静默——状态栏不吵。
   window.addEventListener('load', () => {
     if (!apiKeyInput.value) fillKeyFromServer(true);
