@@ -209,6 +209,7 @@
     if (s.intensity) intensity.value = s.intensity;
     intensityVal.textContent = intensity.value;
     if (s.color) solidColor.value = s.color;
+    syncSwatches();
     if (s.ruleset) ruleset.value = s.ruleset;
     if (s.sensitivity) sensitivity.value = s.sensitivity;
     if (s.maskInset) maskInset.value = s.maskInset;
@@ -713,9 +714,23 @@
 
 
   // -------------------------------------------------------------- 交互
+  // 线条颜色：黑 / 白两个色块（不再调用系统色盘）
+  function syncSwatches() {
+    document.querySelectorAll('.swatch').forEach((btn) => {
+      btn.classList.toggle('active', btn.getAttribute('data-color') === solidColor.value);
+    });
+  }
+  document.querySelectorAll('.swatch').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      solidColor.value = btn.getAttribute('data-color');
+      solidColor.dispatchEvent(new Event('input', { bubbles: true }));
+      syncSwatches();
+    });
+  });
+
   document.querySelectorAll('input[name="mode"]').forEach((radio) => {
     radio.addEventListener('change', (event) => {
-      colorPickerContainer.classList.toggle('hidden', event.target.value !== 'solid');
+      colorPickerContainer.classList.toggle('hidden', event.target.value !== 'line');
     });
   });
 

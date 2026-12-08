@@ -164,7 +164,7 @@ RATE_LIMIT_PROCESS = os.getenv("NSFW_RATE_LIMIT_PROCESS", "240/minute").strip()
 MAX_IMAGE_PIXELS: int = _env_int("NSFW_MAX_IMAGE_PIXELS", 4096 * 4096, lo=10000)
 
 ALLOWED_EXTS: set[str] = {".jpg", ".jpeg", ".png", ".webp"}
-ALLOWED_MODES: set[str] = {"blur", "pixel", "solid"}
+ALLOWED_MODES: set[str] = {"blur", "pixel", "solid", "line"}
 
 # --------------------------------------------------------------------------
 # 检测灵敏度

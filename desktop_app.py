@@ -13,6 +13,7 @@ Launched via venv pythonw (no console): see NSFW-Mask.exe bootstrap.
 from __future__ import annotations
 
 import ctypes
+import json
 import os
 import socket
 import sys
@@ -255,6 +256,42 @@ def _set_window_icon(window) -> None:
     threading.Thread(target=try_set, daemon=True).start()
 
 
+WINDOW_STATE_FILE = os.path.join(ROOT, "data", "window_state.json")
+
+
+def _load_window_pos() -> tuple[int, int] | None:
+    """读取上次关闭时的窗口位置（pywebview 逻辑坐标）。
+
+    注意：这里必须与 create_window(x=, y=) 使用同一坐标系（逻辑像素）。
+    屏幕缩放 150% 时 Win32 物理坐标是逻辑坐标的 1.5 倍，混用会导致重启
+    后位置偏移 —— 统一走 pywebview 的 window.x / window.y 即可对称。
+    """
+    try:
+        with open(WINDOW_STATE_FILE, encoding="utf-8") as f:
+            state = json.load(f)
+        x, y = int(state["x"]), int(state["y"])
+    except Exception:
+        return None
+    # 宽松校验：明显越界（例如改过分辩率/拔掉外接屏）就不恢复
+    if not (-4000 <= x <= 12000 and -4000 <= y <= 12000):
+        return None
+    return x, y
+
+
+def _save_window_pos(window) -> None:
+    """窗口关闭前记录位置（data/window_state.json，安装更新时该目录保留）。"""
+    try:
+        pos = (int(window.x), int(window.y))
+    except Exception:
+        return
+    try:
+        os.makedirs(os.path.dirname(WINDOW_STATE_FILE), exist_ok=True)
+        with open(WINDOW_STATE_FILE, "w", encoding="utf-8") as f:
+            json.dump({"x": pos[0], "y": pos[1]}, f)
+    except Exception:
+        pass
+
+
 def _system_ui_lang() -> str:
     """系统界面语言 → zh / ja / en（其他语言一律 en）。"""
     try:
@@ -348,6 +385,7 @@ def main() -> None:
     os.makedirs(storage_dir, exist_ok=True)
 
     # 系统原生标题栏；窗口秒开（加载页），后端就绪后自动切换页面
+    saved_pos = _load_window_pos()
     window = webview.create_window(
         "NSFW Mask",
         html=LOADING_HTML,
@@ -355,6 +393,7 @@ def main() -> None:
         height=860,
         min_size=(960, 640),
         background_color="#f4f7fb" if _system_is_light() else "#0f172a",
+        **({"x": saved_pos[0], "y": saved_pos[1]} if saved_pos else {}),
     )
     _dress_titlebar()
 
@@ -396,6 +435,7 @@ def main() -> None:
             print(traceback.format_exc())
 
     def _start_backend() -> None:
+        # （窗口位置由 events.closing 直接读取 window.x/y 保存）
         # 注意：start 回调触发时 window.native 可能还没挂上（None），
         # 需要等窗口创建完成后再设置背景/布局。
         def _polish_window() -> None:
@@ -440,6 +480,15 @@ def main() -> None:
         threading.Thread(target=backend, daemon=True).start()
 
     _set_window_icon(window)
+
+    # 窗口位置记忆：移动时记到内存，关闭前落盘
+    def _on_closing(*_args: object) -> None:
+        _save_window_pos(window)
+
+    try:
+        window.events.closing += _on_closing
+    except Exception:
+        pass
 
     # private_mode=False + 固定 storage 目录：localStorage（API Key 等）跨启动保留
     webview.start(private_mode=False, storage_path=storage_dir, func=_start_backend)

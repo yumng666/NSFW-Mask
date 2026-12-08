@@ -817,6 +817,25 @@ class ImageProcessor:
         if mode == "solid":
             return np.full_like(roi, bgr_color)
 
+        if mode == "line":
+            # 线条遮挡：在区域（掩膜外接矩形）内画平行于短边的条纹。
+            #   长边 L = max(h, w)；线条厚度 = 12% L；线间空隙 = 20% L。
+            #   竖长区域（h >= w，短边水平）→ 水平线；横长区域 → 竖线。
+            # roi 之后会按掩膜复合，线条自然被裁剪在区域边界内。
+            h_roi, w_roi = roi.shape[:2]
+            long_side = max(h_roi, w_roi)
+            thickness = max(1, int(round(long_side * 0.12)))
+            gap = max(1, int(round(long_side * 0.20)))
+            period = thickness + gap
+            out = roi.copy()
+            if h_roi >= w_roi:
+                for y in range(0, h_roi, period):
+                    out[y : y + thickness, :] = bgr_color
+            else:
+                for x in range(0, w_roi, period):
+                    out[:, x : x + thickness] = bgr_color
+            return out
+
         radius = intensity if intensity % 2 != 0 else intensity + 1
         return cv2.GaussianBlur(roi, (radius, radius), 0)
 

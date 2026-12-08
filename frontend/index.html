@@ -48,13 +48,18 @@
       <div class="radio-row">
         <label class="radio"><input type="radio" name="mode" value="blur" checked><span data-i18n="mode_blur">高斯模糊</span></label>
         <label class="radio"><input type="radio" name="mode" value="pixel"><span data-i18n="mode_pixel">马赛克</span></label>
-        <label class="radio"><input type="radio" name="mode" value="solid"><span data-i18n="mode_solid">纯色填充</span></label>
+        <label class="radio"><input type="radio" name="mode" value="line"><span data-i18n="mode_line">线条</span></label>
       </div>
     </fieldset>
 
     <div class="field hidden" id="colorPickerContainer">
-      <label for="solidColor" data-i18n="fill_color">填充颜色</label>
-      <input id="solidColor" type="color" value="#000000">
+      <label data-i18n="line_color">线条颜色</label>
+      <div class="swatch-row">
+        <button type="button" class="swatch black active" data-color="#000000" aria-label="黑色"></button>
+        <button type="button" class="swatch white" data-color="#ffffff" aria-label="白色"></button>
+      </div>
+      <!-- 值存储沿用 #solidColor（隐藏），保存/恢复设置的既有逻辑无需改动 -->
+      <input id="solidColor" type="hidden" value="#000000">
     </div>
 
     <div class="field">

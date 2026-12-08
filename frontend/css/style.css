@@ -186,12 +186,12 @@ p { margin: 0 0 8px; }
   padding: 0;
 }
 
-.radio-row { display: flex; flex-wrap: wrap; gap: 8px; }
+.radio-row { display: flex; flex-wrap: wrap; gap: 6px; }
 .radio {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  padding: 7px 12px;
+  padding: 7px 10px;
   border: 1px solid var(--border-strong);
   border-radius: 8px;
   cursor: pointer;
@@ -576,6 +576,20 @@ select:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
 .ghost-btn.full {
   width: 100%;
 }
+
+/* 线条颜色：黑 / 白两个色块 */
+.swatch-row { display: flex; gap: 8px; }
+.swatch {
+  width: 34px;
+  height: 26px;
+  border-radius: 6px;
+  border: 2px solid var(--border-strong);
+  cursor: pointer;
+  padding: 0;
+}
+.swatch.black { background: #000000; }
+.swatch.white { background: #ffffff; }
+.swatch.active { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent-soft); }
 
 .editor-busy {
   opacity: 0.55;
