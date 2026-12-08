@@ -890,9 +890,9 @@ class ImageProcessor:
         thick = max(1, int(round(long_side * 0.10)))
         edge = long_side * 0.10
         # 线间空隙：默认 20% L；当区域长边达到"图片长边 25%"及以上时改用
-        # 5% L（大区域线条更密，避免线太粗太少）。自动检测与手动遮罩共用。
+        # 10% L（大区域线条更密，避免线太粗太少）。自动检测与手动遮罩共用。
         if image_long and long_side >= 0.25 * float(image_long):
-            gap_ratio = 0.05
+            gap_ratio = 0.10
         else:
             gap_ratio = 0.20
         gap = long_side * gap_ratio
