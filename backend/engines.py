@@ -585,7 +585,8 @@ class ImageProcessor:
 
 
             censored_roi = self._censor_roi(
-                roi, mode, intensity, bgr_color, region_risk, mask
+                roi, mode, intensity, bgr_color, region_risk, mask,
+                image_long=max(h_img, w_img),
             )
             img[cy1:cy2, cx1:cx2] = _composite(roi, censored_roi, mask)
 
@@ -684,10 +685,9 @@ class ImageProcessor:
 
         roi = img[y1:y2, x1:x2]
         sub_mask = mask[y1:y2, x1:x2]
-        # 手动调整遮罩：线条更密（空隙 5% L），便于精细覆盖
         censored = self._censor_roi(
             roi, mode, intensity, _parse_hex_color(color_hex), False, sub_mask,
-            line_gap=0.05,
+            image_long=max(h_img, w_img),
         )
         img[y1:y2, x1:x2] = _composite(roi, censored, sub_mask)
 
@@ -817,7 +817,7 @@ class ImageProcessor:
         roi: np.ndarray,
         region_mask: np.ndarray,
         bgr_color: tuple[int, int, int],
-        gap_ratio: float = 0.20,
+        image_long: float = 0.0,
     ) -> np.ndarray:
         """单个连通区域的线条遮挡（内部实现）。
 
@@ -889,10 +889,13 @@ class ImageProcessor:
 
         thick = max(1, int(round(long_side * 0.10)))
         edge = long_side * 0.10
-        # 线间空隙比例由调用方决定：
-        #   自动检测打码 20% L（疏朗，3~4 根）
-        #   手动调整遮罩 5% L（更密，5 根）
-        gap = long_side * float(gap_ratio)
+        # 线间空隙：默认 20% L；当区域长边达到"图片长边 25%"及以上时改用
+        # 5% L（大区域线条更密，避免线太粗太少）。自动检测与手动遮罩共用。
+        if image_long and long_side >= 0.25 * float(image_long):
+            gap_ratio = 0.05
+        else:
+            gap_ratio = 0.20
+        gap = long_side * gap_ratio
 
         if bw >= bh:
             stack_lo, stack_hi = bx1, bx2 + 1
@@ -935,7 +938,7 @@ class ImageProcessor:
         roi: np.ndarray,
         mask: np.ndarray | None,
         bgr_color: tuple[int, int, int],
-        gap_ratio: float = 0.20,
+        image_long: float = 0.0,
     ) -> np.ndarray:
         """线条遮挡：按遮罩的**每个连通区域**分别生成条纹。
 
@@ -965,7 +968,7 @@ class ImageProcessor:
 
         for idx in regions:
             region = (labels == idx).astype(np.uint8) * 255
-            out = ImageProcessor._censor_line_region(out, region, bgr_color, gap_ratio)
+            out = ImageProcessor._censor_line_region(out, region, bgr_color, image_long)
         return out
 
     @staticmethod
@@ -976,7 +979,7 @@ class ImageProcessor:
         bgr_color: tuple[int, int, int],
         is_high_risk: bool,
         mask: np.ndarray | None = None,
-        line_gap: float = 0.20,
+        image_long: float = 0.0,
     ) -> np.ndarray:
         if mode == "pixel":
             h_roi, w_roi = roi.shape[:2]
@@ -992,7 +995,7 @@ class ImageProcessor:
             return np.full_like(roi, bgr_color)
 
         if mode == "line":
-            return ImageProcessor._censor_line(roi, mask, bgr_color, line_gap)
+            return ImageProcessor._censor_line(roi, mask, bgr_color, image_long)
 
         radius = intensity if intensity % 2 != 0 else intensity + 1
         return cv2.GaussianBlur(roi, (radius, radius), 0)
