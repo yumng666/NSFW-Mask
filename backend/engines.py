@@ -858,15 +858,18 @@ class ImageProcessor:
         gap = long_side * 0.20
 
         stripe_rot = np.zeros((h, w), np.uint8)
-        # 堆叠方向 = 短边方向：长边沿 x 时沿 y 堆叠（水平线），否则沿 x 堆叠
-        if bh >= bw:
-            stack_lo, stack_hi = bx1, bx2 + 1
-            ext_lo, ext_hi = by1, by2 + 1
-            stack_vertical = False          # 沿 x 堆叠
+        # 线条方向 = 平行于短边；堆叠方向 = 沿长边。
+        # 旋正后长边沿 x（bw >= bh）：
+        #   短边沿 y → 线条竖直（沿 y 延伸），沿 x（长边）堆叠，两端边距也沿 x。
+        # 兜底（长边未能沿 x、bh 更大）：短边沿 x → 线条水平，沿 y 堆叠。
+        if bw >= bh:
+            stack_lo, stack_hi = bx1, bx2 + 1   # 沿 x（长边）堆叠
+            ext_lo, ext_hi = by1, by2 + 1       # 沿 y（短边）延伸 → 竖线
+            stack_vertical = True
         else:
-            stack_lo, stack_hi = by1, by2 + 1
-            ext_lo, ext_hi = bx1, bx2 + 1
-            stack_vertical = True           # 沿 y 堆叠
+            stack_lo, stack_hi = by1, by2 + 1   # 沿 y（长边）堆叠
+            ext_lo, ext_hi = bx1, bx2 + 1       # 沿 x（短边）延伸 → 横线
+            stack_vertical = False
         stack_len = stack_hi - stack_lo
         usable = stack_len - 2.0 * edge
 
@@ -878,11 +881,14 @@ class ImageProcessor:
             start_pos = stack_lo + edge + (usable - used) / 2.0  # 两端等距
             positions = [int(round(start_pos + i * (thick + gap))) for i in range(count)]
 
+        # stripe_rot 索引是 [y, x]：
+        #   竖线条（沿 y 延伸、沿 x 堆叠）→ 行取延伸范围(y)，列取堆叠位置(x)
+        #   横线条（沿 x 延伸、沿 y 堆叠）→ 行取堆叠位置(y)，列取延伸范围(x)
         for pos in positions:
             if stack_vertical:
-                stripe_rot[pos:pos + thick, ext_lo:ext_hi] = 255
-            else:
                 stripe_rot[ext_lo:ext_hi, pos:pos + thick] = 255
+            else:
+                stripe_rot[pos:pos + thick, ext_lo:ext_hi] = 255
 
         stripe = cv2.warpAffine(stripe_rot, inv, (w, h), flags=cv2.INTER_NEAREST,
                                 borderValue=0)
