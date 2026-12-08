@@ -483,6 +483,20 @@ class ImageProcessor:
             labels=[c[0]["label"] for c in censored],
         )
 
+        # 线条模式下把合并区域拆回各自成员框：合并区域是用一个外接矩形建
+        # 遮罩的，条纹会横跨两个部位之间的空白，看起来像连成一片。
+        # 其它模式（模糊/马赛克/纯色）仍保留合并区域，以覆盖接触带。
+        if mode == "line":
+            split_groups = []
+            for gbox, member_idx, note in groups:
+                if len(member_idx) <= 1:
+                    split_groups.append((gbox, member_idx, note))
+                else:
+                    for mi in member_idx:
+                        bx, by, bw, bh = censored[mi][1:5]
+                        split_groups.append(((int(bx), int(by), int(bw), int(bh)), [mi], note))
+            groups = split_groups
+
         # SAM 批量分割：只对孤立框（非合并/桥接区域）做轮廓贴合，
         # 一次前向处理所有框，图像编码器只跑一遍。
         sam_masks: dict[int, np.ndarray] = {}
@@ -804,11 +818,25 @@ class ImageProcessor:
     ) -> np.ndarray:
         """单个连通区域的线条遮挡（内部实现）。
 
-        规则：长边 L = max(w, h)；线条厚度 = 10% L；线条平行于短边；
-        堆叠沿长边，两端各留至少 10% L、中间空隙 20% L。
+        规则：长边 L = max(w, h)；线条厚度 = 10% L；间隙 = 5% L；
+        线条平行于短边；堆叠沿长边，两端各至少 10% L。
+
+        注意：旋正所用的画布必须能完整容纳旋转后的矩形（边长取矩形对角线），
+        否则长条/斜向区域会被裁掉，长边变小、线数骤减。
         """
         h, w = roi.shape[:2]
-        pts = cv2.findNonZero(region_mask)
+        ys0, xs0 = np.nonzero(region_mask)
+        if len(xs0) == 0:
+            return roi
+        pad = 3
+        x0 = max(0, int(xs0.min()) - pad)
+        x1 = min(w, int(xs0.max()) + 1 + pad)
+        y0 = max(0, int(ys0.min()) - pad)
+        y1 = min(h, int(ys0.max()) + 1 + pad)
+        sub_roi = roi[y0:y1, x0:x1]
+        sub_mask = region_mask[y0:y1, x0:x1]
+
+        pts = cv2.findNonZero(sub_mask)
         if pts is None:
             return roi
         (cx, cy), (rw, rh), angle = cv2.minAreaRect(pts)
@@ -821,25 +849,35 @@ class ImageProcessor:
         long_vec = e0 if float(np.hypot(*e0)) >= float(np.hypot(*e1)) else e1
         theta = float(np.degrees(np.arctan2(float(long_vec[1]), float(long_vec[0]))))
 
+        # 画布边长取矩形对角线，保证旋转后不被裁剪
+        side = int(np.ceil(np.hypot(float(rw), float(rh)))) + 4
+        side = max(side, 8)
+
+        def rotated(ang: float) -> tuple[cv2.typing.MatLike, np.ndarray, tuple]:
+            mat = cv2.getRotationMatrix2D((float(cx), float(cy)), ang, 1.0)
+            mat[0, 2] += side / 2.0 - float(cx)
+            mat[1, 2] += side / 2.0 - float(cy)
+            rm = cv2.warpAffine(sub_mask, mat, (side, side), flags=cv2.INTER_NEAREST)
+            ys, xs = np.nonzero(rm)
+            if len(xs) == 0:
+                return rm, mat, (0, 0, 0, 0)
+            return rm, mat, (int(xs.min()), int(xs.max()), int(ys.min()), int(ys.max()))
+
         chosen = None
         for ang in (theta, -theta):
-            mat = cv2.getRotationMatrix2D((float(cx), float(cy)), ang, 1.0)
-            rm = cv2.warpAffine(region_mask, mat, (w, h), flags=cv2.INTER_NEAREST)
-            ys, xs = np.nonzero(rm)
-            if len(xs) == 0:
+            rm, mat, (bx1, bx2, by1, by2) = rotated(ang)
+            if bx2 <= bx1 or by2 <= by1:
                 continue
-            bw = int(xs.max()) - int(xs.min()) + 1
-            bh = int(ys.max()) - int(ys.min()) + 1
-            if bw >= bh:
-                chosen = (mat, int(xs.min()), int(xs.max()), int(ys.min()), int(ys.max()))
+            bw = bx2 - bx1 + 1
+            bh = by2 - by1 + 1
+            if bw >= bh:                     # 长边已沿 x 轴
+                chosen = (mat, bx1, bx2, by1, by2)
                 break
         if chosen is None:
-            mat = cv2.getRotationMatrix2D((float(cx), float(cy)), float(angle), 1.0)
-            rm = cv2.warpAffine(region_mask, mat, (w, h), flags=cv2.INTER_NEAREST)
-            ys, xs = np.nonzero(rm)
-            if len(xs) == 0:
+            rm, mat, (bx1, bx2, by1, by2) = rotated(float(angle))
+            if bx2 <= bx1 or by2 <= by1:
                 return roi
-            chosen = (mat, int(xs.min()), int(xs.max()), int(ys.min()), int(ys.max()))
+            chosen = (mat, bx1, bx2, by1, by2)
 
         mat, bx1, bx2, by1, by2 = chosen
         inv = cv2.invertAffineTransform(mat)
@@ -848,9 +886,9 @@ class ImageProcessor:
 
         thick = max(1, int(round(long_side * 0.10)))
         edge = long_side * 0.10
-        gap = long_side * 0.20
+        # 线间空隙 5% L（原 20% 会让一个区域最多只能放 3~4 根线）
+        gap = long_side * 0.05
 
-        # 线条平行短边、堆叠沿长边（旋正后长边沿 x → 竖线，沿 x 堆叠）
         if bw >= bh:
             stack_lo, stack_hi = bx1, bx2 + 1
             ext_lo, ext_hi = by1, by2 + 1
@@ -870,18 +908,21 @@ class ImageProcessor:
             start_pos = stack_lo + edge + (usable - used) / 2.0
             positions = [int(round(start_pos + i * (thick + gap))) for i in range(count)]
 
-        stripe_rot = np.zeros((h, w), np.uint8)
+        stripe_rot = np.zeros((side, side), np.uint8)
         for pos in positions:
             if stack_vertical:
                 stripe_rot[ext_lo:ext_hi, pos:pos + thick] = 255
             else:
                 stripe_rot[pos:pos + thick, ext_lo:ext_hi] = 255
 
-        stripe = cv2.warpAffine(stripe_rot, inv, (w, h), flags=cv2.INTER_NEAREST,
-                                borderValue=0)
+        stripe = cv2.warpAffine(
+            stripe_rot, inv, (sub_roi.shape[1], sub_roi.shape[0]),
+            flags=cv2.INTER_NEAREST, borderValue=0,
+        )
         out = roi.copy()
-        sel = (stripe > 0) & (region_mask > 0)
-        out[sel] = bgr_color
+        region = roi[y0:y1, x0:x1].copy()
+        region[(stripe > 0) & (sub_mask > 0)] = bgr_color
+        out[y0:y1, x0:x1] = region
         return out
 
     @staticmethod
