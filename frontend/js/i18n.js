@@ -56,6 +56,8 @@ const I18N = {
     upload_title: '上传图片',
     dropzone_aria: '点击或拖拽图片到此处上传',
     dropzone_title: '点击选择图片，或把图片 / 整个文件夹拖到这里',
+    dropzone_title_mobile: '点击选择图片，支持多选',
+    dropzone_hint_mobile: '支持 JPG / PNG / WEBP，单张最大 10 MB。',
     dropzone_hint: '支持 JPG / PNG / WEBP，单张最大 10 MB。拖入文件夹时会自动处理其中全部图片，结果输出到 output/ 下的同名文件夹',
 
     queue_title: '处理队列',
@@ -92,6 +94,7 @@ const I18N = {
     open_output: '打开输出文件夹',
     open_output_fail: '打开输出文件夹失败：',
     editor_draw_hint: '涂抹即可添加遮罩；画出闭合圈会自动填充圈内区域。',
+    editor_manual_restored: '已恢复该图此前的调整结果（含手动遮罩）。',
 
     editor_title: '手动调整遮罩',
     editor_hint: '自动分割靠颜色边界工作，当部位与周围皮肤颜色接近时它会找不到边界。这里可以直接涂出要遮的范围 —— ',
@@ -239,6 +242,8 @@ const I18N = {
     upload_title: 'Upload images',
     dropzone_aria: 'Click or drop images here to upload',
     dropzone_title: 'Click to pick images, or drag images / a whole folder here',
+    dropzone_title_mobile: 'Tap to pick images (multi-select)',
+    dropzone_hint_mobile: 'JPG / PNG / WEBP, up to 10 MB each.',
     dropzone_hint: 'JPG / PNG / WEBP, up to 10 MB each. Drop a folder to process every image inside; results go into a same-named folder under output/',
 
     queue_title: 'Queue',
@@ -275,6 +280,7 @@ const I18N = {
     open_output: 'Open output folder',
     open_output_fail: 'Failed to open output folder: ',
     editor_draw_hint: 'Paint to add mask; a closed loop fills the enclosed area on release.',
+    editor_manual_restored: 'Restored the earlier manual result for this image.',
 
     editor_title: 'Manual mask editor',
     editor_hint: 'Automatic segmentation works on color boundaries and fails when the part looks like the surrounding skin. Paint the area to censor here — ',
@@ -422,6 +428,8 @@ const I18N = {
     upload_title: '画像をアップロード',
     dropzone_aria: 'クリックまたはドラッグで画像をアップロード',
     dropzone_title: 'クリックして選択、または画像 / フォルダをここにドロップ',
+    dropzone_title_mobile: '画像を選択（複数可）',
+    dropzone_hint_mobile: 'JPG / PNG / WEBP、1 枚最大 10 MB。',
     dropzone_hint: 'JPG / PNG / WEBP、1枚 10MB まで。フォルダをドロップすると中の全画像を処理し、結果は output/ 下の同名フォルダに出力されます',
 
     queue_title: '処理キュー',
@@ -458,6 +466,7 @@ const I18N = {
     open_output: '出力フォルダを開く',
     open_output_fail: '出力フォルダを開けませんでした：',
     editor_draw_hint: 'なぞってマスクを追加できます。閉じた線を描くと囲まれた範囲が自動で塗られます。',
+    editor_manual_restored: 'この画像の以前の手動結果を復元しました。',
 
     editor_title: '手動マスク編集',
     editor_hint: '自動分割は色の境界に依存するため、部位と周囲の肌の色が近いと境界を見つけられません。ここに直接塗ってください —— ',
@@ -613,6 +622,23 @@ function applyLang() {
   });
   const selector = document.getElementById('langSelect');
   if (selector) selector.value = currentLang;
+
+  // Android WebView 的 <select> 在修改 option 文本后，折叠状态仍显示旧文本
+  // （展开后才是新语言）。这里重建 option 子节点并强制重排 —— select 元素
+  // 本身不替换，已有的事件监听得以保留。
+  document.querySelectorAll('select').forEach((sel) => {
+    if (!sel.options.length) return;
+    const value = sel.value;
+    const frag = document.createDocumentFragment();
+    Array.from(sel.options).forEach((op) => frag.appendChild(op.cloneNode(true)));
+    sel.textContent = '';
+    sel.appendChild(frag);
+    if (value !== null) sel.value = value;
+    const prev = sel.style.display;
+    sel.style.display = 'none';
+    void sel.offsetHeight;          // 强制回流
+    sel.style.display = prev;
+  });
 }
 
 function setLang(lang) {

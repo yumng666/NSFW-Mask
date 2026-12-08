@@ -430,7 +430,12 @@
     try {
       const auto = await loadImage(currentMaskUrl);
       resetMaskFromImage(auto);
-      setEditorStatus(t('editor_after_auto'));
+      // 手机端按需求显示「红色区域将被打码。涂抹添加，擦除去掉。」
+      setEditorStatus(t(
+        document.documentElement.hasAttribute('data-mobile-ui')
+          ? 'editor_ready'
+          : 'editor_after_auto',
+      ));
     } catch (err) {
       resetMaskFromImage(null);
       setEditorStatus(t('editor_mask_fail'), false);
@@ -480,6 +485,10 @@
       editorReady = true;
       setEditorStatus(t('editor_ready'));
       await resetMaskToAuto();
+      const currentItem = allResults[currentResultIndex];
+      if (currentItem && currentItem.manual) {
+        await restoreManualMask(currentItem);
+      }
       scheduleAlign();
       console.debug('[editor] 初始化全部完成');
     } catch (err) {
@@ -690,6 +699,7 @@
       const bust = data.processed_url + (data.processed_url.includes('?') ? '&' : '?') + 'r=' + Date.now();
       processedImg.src = bust;
       downloadBtn.href = bust;
+      rememberManualResult(data.processed_url, Number(data.masked_pixels) || 0);
       setEditorStatus(
         '已按你的遮罩重新打码，覆盖 ' + Number(data.masked_pixels).toLocaleString() + ' 个像素。'
       );
@@ -960,6 +970,37 @@
 
   // 打开页面时自动填写本机 API Key（等价于自动点一次"一键填写"）。
   // 桌面窗口 / 手机 App / 本机浏览器：填入成功后隐藏整排密钥控件；
+  // --------------------------------------------------- 每张图的手动结果状态
+  // 手动重新打码后，除了更新页面显示，还必须写回结果列表 —— 否则切换到别的
+  // 图片再切回来（或"下载全部"）时用的仍是自动检测的旧结果，手动修改会丢失。
+  function rememberManualResult(processedUrl, maskedPixels) {
+    const item = allResults[currentResultIndex];
+    if (!item || !processedUrl) return;
+    item.manual = {
+      // 保存遮罩画布本身（透明底 + 白色遮罩的 alpha PNG），恢复时可直接
+      // drawImage；exportMask 输出的是黑底图（给后端用），不能混用
+      mask: maskCanvas.toDataURL('image/png'),
+      processedUrl: processedUrl,
+      maskedPixels: maskedPixels,
+    };
+    item.data.processed_url = processedUrl;
+    item.data.masked_pixels = maskedPixels;
+  }
+
+  /** 切回某张图时恢复它此前的手动遮罩（覆盖自动遮罩） */
+  async function restoreManualMask(item) {
+    if (!item || !item.manual || !item.manual.mask || !editorReady) return;
+    try {
+      const img = await loadImage(item.manual.mask);
+      maskCtx.clearRect(0, 0, maskCanvas.width, maskCanvas.height);
+      maskCtx.drawImage(img, 0, 0, maskCanvas.width, maskCanvas.height);
+      renderEditor();
+      setEditorStatus(t('editor_manual_restored'));
+    } catch (err) {
+      console.debug('[editor] 手动遮罩恢复失败', err && err.message);
+    }
+  }
+
   // ------------------------------------------------------- 结果文本（可重渲染）
   // 状态标签、摘要说明、检测明细都是按当前语言生成的动态文本；
   // 用户切换语言时需要就地重渲染（不重新请求接口）。
@@ -1029,6 +1070,9 @@
     figure.style.marginTop = '';
     imgwrap.style.maxWidth = '';
     if (!panel || panel.classList.contains('hidden')) return;
+    // 窄屏（手机端）是单列上下排列，不需要左右图对齐
+    const cols = getComputedStyle(compare).gridTemplateColumns.split(' ').filter(Boolean);
+    if (cols.length < 2) return;
 
     const cr = compare.getBoundingClientRect();
     // 等大由 CSS 保证（两侧同一套 max-width / max-height）；这里只做垂直对齐。
