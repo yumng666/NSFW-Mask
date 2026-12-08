@@ -726,8 +726,11 @@
   document.querySelectorAll('.swatch').forEach((btn) => {
     btn.addEventListener('click', () => {
       solidColor.value = btn.getAttribute('data-color');
-      solidColor.dispatchEvent(new Event('input', { bubbles: true }));
       syncSwatches();
+      // 设置的保存逻辑监听的是 change 事件（与其它选项一致）：
+      // 这里必须派发 change，否则线条颜色不会被记住
+      solidColor.dispatchEvent(new Event('change', { bubbles: true }));
+      solidColor.dispatchEvent(new Event('input', { bubbles: true }));
     });
   });
 
