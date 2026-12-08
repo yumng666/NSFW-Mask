@@ -571,7 +571,7 @@ class ImageProcessor:
 
 
             censored_roi = self._censor_roi(
-                roi, mode, intensity, bgr_color, region_risk
+                roi, mode, intensity, bgr_color, region_risk, mask
             )
             img[cy1:cy2, cx1:cx2] = _composite(roi, censored_roi, mask)
 
@@ -669,10 +669,10 @@ class ImageProcessor:
         y2, x2 = min(h_img, y2 + feather), min(w_img, x2 + feather)
 
         roi = img[y1:y2, x1:x2]
-        censored = self._censor_roi(
-            roi, mode, intensity, _parse_hex_color(color_hex), False
-        )
         sub_mask = mask[y1:y2, x1:x2]
+        censored = self._censor_roi(
+            roi, mode, intensity, _parse_hex_color(color_hex), False, sub_mask
+        )
         img[y1:y2, x1:x2] = _composite(roi, censored, sub_mask)
 
         if not _imwrite(output_path, img):
@@ -797,12 +797,108 @@ class ImageProcessor:
         return False, f"当前规则（{profile['label']}）不需要遮挡该部位"
 
     @staticmethod
+    def _censor_line(
+        roi: np.ndarray,
+        mask: np.ndarray | None,
+        bgr_color: tuple[int, int, int],
+    ) -> np.ndarray:
+        """线条遮挡：用遮罩的最小外接旋转矩形确定方向与尺寸，只给遮罩内
+        的像素着色（打码区域不变）。
+
+        步骤：求最小外接矩形 → 旋正使「长边对齐 x 轴」→ 在轴对齐坐标系里
+        画平行于短边（水平）的条纹 → 反向旋转回来 → 与原遮罩相交。
+
+        规则：长边 L；线条厚度 = 10% L；堆叠方向（短边方向）两端各留
+        10% L 的边距，中间线间空隙 = 20% L。
+        """
+        if mask is None:
+            mask = np.full(roi.shape[:2], 255, np.uint8)
+        pts = cv2.findNonZero(mask)
+        if pts is None:
+            return roi.copy()
+        (cx, cy), (rw, rh), angle = cv2.minAreaRect(pts)
+        if rw <= 0 or rh <= 0:
+            return roi.copy()
+
+        h, w = roi.shape[:2]
+        # 用矩形四条边求「长边」的实际方向角，再旋正到 x 轴（两种方向都试）
+        box = cv2.boxPoints(((float(cx), float(cy)), (float(rw), float(rh)), float(angle)))
+        e0 = box[1] - box[0]
+        e1 = box[2] - box[1]
+        long_vec = e0 if float(np.hypot(*e0)) >= float(np.hypot(*e1)) else e1
+        theta = float(np.degrees(np.arctan2(float(long_vec[1]), float(long_vec[0]))))
+
+        chosen = None
+        for ang in (theta, -theta):
+            mat = cv2.getRotationMatrix2D((float(cx), float(cy)), ang, 1.0)
+            rm = cv2.warpAffine(mask, mat, (w, h), flags=cv2.INTER_NEAREST)
+            ys, xs = np.nonzero(rm)
+            if len(xs) == 0:
+                continue
+            bw = int(xs.max()) - int(xs.min()) + 1
+            bh = int(ys.max()) - int(ys.min()) + 1
+            if bw >= bh:                     # 长边已沿 x 轴
+                chosen = (mat, int(xs.min()), int(xs.max()), int(ys.min()), int(ys.max()))
+                break
+        if chosen is None:
+            mat = cv2.getRotationMatrix2D((float(cx), float(cy)), float(angle), 1.0)
+            rm = cv2.warpAffine(mask, mat, (w, h), flags=cv2.INTER_NEAREST)
+            ys, xs = np.nonzero(rm)
+            if len(xs) == 0:
+                return roi.copy()
+            chosen = (mat, int(xs.min()), int(xs.max()), int(ys.min()), int(ys.max()))
+
+        mat, bx1, bx2, by1, by2 = chosen
+        inv = cv2.invertAffineTransform(mat)
+        bw, bh = bx2 - bx1 + 1, by2 - by1 + 1
+        long_side = float(max(bw, bh))
+
+        thick = max(1, int(round(long_side * 0.10)))
+        edge = long_side * 0.10
+        gap = long_side * 0.20
+
+        stripe_rot = np.zeros((h, w), np.uint8)
+        # 堆叠方向 = 短边方向：长边沿 x 时沿 y 堆叠（水平线），否则沿 x 堆叠
+        if bh >= bw:
+            stack_lo, stack_hi = bx1, bx2 + 1
+            ext_lo, ext_hi = by1, by2 + 1
+            stack_vertical = False          # 沿 x 堆叠
+        else:
+            stack_lo, stack_hi = by1, by2 + 1
+            ext_lo, ext_hi = bx1, bx2 + 1
+            stack_vertical = True           # 沿 y 堆叠
+        stack_len = stack_hi - stack_lo
+        usable = stack_len - 2.0 * edge
+
+        if usable <= thick:
+            positions = [int(round(stack_lo + max(0.0, (stack_len - thick) / 2.0)))]
+        else:
+            count = max(1, int((usable + gap) // (thick + gap)))
+            used = count * thick + (count - 1) * gap
+            start_pos = stack_lo + edge + (usable - used) / 2.0  # 两端等距
+            positions = [int(round(start_pos + i * (thick + gap))) for i in range(count)]
+
+        for pos in positions:
+            if stack_vertical:
+                stripe_rot[pos:pos + thick, ext_lo:ext_hi] = 255
+            else:
+                stripe_rot[ext_lo:ext_hi, pos:pos + thick] = 255
+
+        stripe = cv2.warpAffine(stripe_rot, inv, (w, h), flags=cv2.INTER_NEAREST,
+                                borderValue=0)
+        out = roi.copy()
+        sel = (stripe > 0) & (mask > 0)
+        out[sel] = bgr_color
+        return out
+
+    @staticmethod
     def _censor_roi(
         roi: np.ndarray,
         mode: str,
         intensity: int,
         bgr_color: tuple[int, int, int],
         is_high_risk: bool,
+        mask: np.ndarray | None = None,
     ) -> np.ndarray:
         if mode == "pixel":
             h_roi, w_roi = roi.shape[:2]
@@ -818,23 +914,7 @@ class ImageProcessor:
             return np.full_like(roi, bgr_color)
 
         if mode == "line":
-            # 线条遮挡：在区域（掩膜外接矩形）内画平行于短边的条纹。
-            #   长边 L = max(h, w)；线条厚度 = 12% L；线间空隙 = 20% L。
-            #   竖长区域（h >= w，短边水平）→ 水平线；横长区域 → 竖线。
-            # roi 之后会按掩膜复合，线条自然被裁剪在区域边界内。
-            h_roi, w_roi = roi.shape[:2]
-            long_side = max(h_roi, w_roi)
-            thickness = max(1, int(round(long_side * 0.12)))
-            gap = max(1, int(round(long_side * 0.20)))
-            period = thickness + gap
-            out = roi.copy()
-            if h_roi >= w_roi:
-                for y in range(0, h_roi, period):
-                    out[y : y + thickness, :] = bgr_color
-            else:
-                for x in range(0, w_roi, period):
-                    out[:, x : x + thickness] = bgr_color
-            return out
+            return ImageProcessor._censor_line(roi, mask, bgr_color)
 
         radius = intensity if intensity % 2 != 0 else intensity + 1
         return cv2.GaussianBlur(roi, (radius, radius), 0)
