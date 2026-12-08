@@ -75,7 +75,7 @@ Android 固定深色）；移除 ViT 整图分类器后**启动预热从约 80 �
   用于捕捉高分辨率图里的小面积目标。
 - **界面跟随系统深浅色**：Windows 深色模式用深色主题、浅色模式自动切白色
   （Android 端固定深色）。
-- **三种打码**：高斯模糊 / 马赛克 / 纯色填充，强度可调。
+- **三种打码**：高斯模糊 / 马赛克 / 线条，强度可调。
 - **三个接口**：文件上传、多文件批量、Base64 JSON。
 
 ---
@@ -211,17 +211,6 @@ NSFW_HOST=0.0.0.0 python -m uvicorn backend.app:app --port 8000
 ```bash
 export HF_ENDPOINT=https://hf-mirror.com
 ```
-
-### 图标与快捷方式
-
-图标（马赛克主题）有三个形态：浏览器标签页用的 `frontend/favicon.svg` 与
-`frontend/favicon.ico`，以及给 Windows 快捷方式用的项目根 `app.ico`。
-由 `tools/make_icon.py` 生成，改设计后运行 `python tools/make_icon.py` 即可重新生成。
-
-要一个双击即用、带图标的快捷方式：右键 `tools/create_shortcut.ps1` ->
-「使用 PowerShell 运行」，项目根会出现 `NSFW Mask.lnk`，复制到桌面即可。
-也可以手动创建：右键 `start.bat` -> 创建快捷方式 -> 属性 -> 更改图标 ->
-选择项目根的 `app.ico`。
 
 ### 常见问题
 
