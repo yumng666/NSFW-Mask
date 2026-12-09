@@ -888,10 +888,9 @@ class ImageProcessor:
         long_side = float(max(bw, bh))
 
         thick = max(1, int(round(long_side * 0.10)))
-        # 厚度上限：不超过图片最长边的 13%（斜向长条的区域长边可能接近
-        # 对角线长度，10% L 会算出过粗的线条）
+        # 厚度上限：不超过图片最长边的 1%（线更细；区域越大越明显）
         if image_long:
-            thick = min(thick, max(1, int(round(0.13 * float(image_long)))))
+            thick = min(thick, max(1, int(round(0.01 * float(image_long)))))
         edge = long_side * 0.10
         # 线间空隙按区域占图比例分两档收紧（自动检测与手动遮罩共用）：
         #   区域长边 >= 图片长边 25% → 5% L（超大区域最密）
