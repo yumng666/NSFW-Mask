@@ -887,8 +887,8 @@ class ImageProcessor:
         bw, bh = bx2 - bx1 + 1, by2 - by1 + 1
         long_side = float(max(bw, bh))
 
-        thick = max(1, int(round(long_side * 0.10)))
-        # 厚度上限：不超过图片最长边的 1%
+        thick = max(1, int(round(long_side * 0.08)))
+        # 厚度基准 8% L，上限为图片最长边的 1%
         if image_long:
             thick = min(thick, max(1, int(round(0.01 * float(image_long)))))
 
