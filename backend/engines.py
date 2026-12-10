@@ -888,25 +888,28 @@ class ImageProcessor:
         long_side = float(max(bw, bh))
 
         thick = max(1, int(round(long_side * 0.10)))
-        # 厚度上限：不超过图片最长边的 1%（线更细；区域越大越明显）
+        # 厚度上限：不超过图片最长边的 0.66%
         if image_long:
-            thick = min(thick, max(1, int(round(0.01 * float(image_long)))))
-        edge = long_side * 0.10
-        # 线间空隙按区域占图比例分两档收紧（自动检测与手动遮罩共用）：
-        #   区域长边 >= 图片长边 25% → 5% L（超大区域最密）
-        #   区域长边 >= 图片长边 10% → 10% L（大区域更密）
-        #   其余（不足图片长边 10%）→ 20% L
-        if image_long:
-            img_ratio = long_side / float(image_long)
-            if img_ratio >= 0.25:
-                gap_ratio = 0.05
-            elif img_ratio >= 0.10:
-                gap_ratio = 0.10
-            else:
-                gap_ratio = 0.20
+            thick = min(thick, max(1, int(round(0.0066 * float(image_long)))))
+
+        # 间距与两端边距按"区域长边占图片长边比例"分三档
+        # （自动检测与手动遮罩共用）：
+        #   基础（<10%）：间隙 10% L，上下两端各 5% L
+        #   >=10%     ：间隙 5% L，上端 0、下端 5% L
+        #   >=25%     ：间隙 3% L，上端 0、下端 5% L
+        # 另有全局上限：任何间隙都不超过图片最长边的 10%
+        img_ratio = (long_side / float(image_long)) if image_long else 0.0
+        if img_ratio >= 0.25:
+            gap_ratio, top_ratio, bottom_ratio = 0.03, 0.0, 0.05
+        elif img_ratio >= 0.10:
+            gap_ratio, top_ratio, bottom_ratio = 0.05, 0.0, 0.05
         else:
-            gap_ratio = 0.20
+            gap_ratio, top_ratio, bottom_ratio = 0.10, 0.05, 0.05
         gap = long_side * gap_ratio
+        if image_long:
+            gap = min(gap, 0.10 * float(image_long))
+        top_margin = long_side * top_ratio
+        bottom_margin = long_side * bottom_ratio
 
         if bw >= bh:
             stack_lo, stack_hi = bx1, bx2 + 1
@@ -916,16 +919,41 @@ class ImageProcessor:
             stack_lo, stack_hi = by1, by2 + 1
             ext_lo, ext_hi = bx1, bx2 + 1
             stack_vertical = False
-        stack_len = stack_hi - stack_lo
-        usable = stack_len - 2.0 * edge
 
-        if usable <= thick:
-            positions = [int(round(stack_lo + max(0.0, (stack_len - thick) / 2.0)))]
+        # 旋正后的画布坐标轴可能与原图上下方向相反（旋转 90/180 度时）：
+        # 那样画布 x 的小端对应画面底部。用逆变换测一下堆叠方向在原图上是
+        # 否向下增长；不是的话，从画布大端（原图顶部）开始向回排。
+        flip = False
+        if stack_vertical:
+            probe = cv2.transform(np.array([[[0.0, 0.0]], [[0.0, 10.0]]]), inv)[:, 0, :]
+            flip = (probe[1][1] - probe[0][1]) <= 0
+
+        stack_len = stack_hi - stack_lo
+        usable = stack_len - top_margin - bottom_margin
+
+        if flip:
+            anchor = stack_hi - top_margin
+            if usable <= thick:
+                positions = [
+                    int(round(anchor - thick - max(0.0, (usable - thick) / 2.0)))
+                ]
+            else:
+                count = max(1, int((usable + gap) // (thick + gap)))
+                positions = [
+                    int(round(anchor - thick - i * (thick + gap)))
+                    for i in range(count)
+                ]
+                positions.reverse()
+        elif usable <= thick:
+            positions = [
+                int(round(stack_lo + top_margin + max(0.0, (usable - thick) / 2.0)))
+            ]
         else:
             count = max(1, int((usable + gap) // (thick + gap)))
-            used = count * thick + (count - 1) * gap
-            start_pos = stack_lo + edge + (usable - used) / 2.0
-            positions = [int(round(start_pos + i * (thick + gap))) for i in range(count)]
+            positions = [
+                int(round(stack_lo + top_margin + i * (thick + gap)))
+                for i in range(count)
+            ]
 
         stripe_rot = np.zeros((side, side), np.uint8)
         for pos in positions:

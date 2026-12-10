@@ -49,7 +49,7 @@ EMBED_ITEMS = [
     "NSFW-Mask.exe",
 ]
 
-APP_VERSION = "2.2.0"
+APP_VERSION = "2.2.2"
 MANIFEST_NAME = "install_manifest.json"
 
 TARGET_DEFAULT = os.path.join(
