@@ -888,9 +888,9 @@ class ImageProcessor:
         long_side = float(max(bw, bh))
 
         thick = max(1, int(round(long_side * 0.10)))
-        # 厚度上限：不超过图片最长边的 0.66%
+        # 厚度上限：不超过图片最长边的 1%
         if image_long:
-            thick = min(thick, max(1, int(round(0.0066 * float(image_long)))))
+            thick = min(thick, max(1, int(round(0.01 * float(image_long)))))
 
         # 间距与两端边距按"区域长边占图片长边比例"分三档
         # （自动检测与手动遮罩共用）：
