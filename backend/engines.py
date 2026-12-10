@@ -894,7 +894,7 @@ class ImageProcessor:
 
         # 间距与两端边距按"区域长边占图片长边比例"分三档
         # （自动检测与手动遮罩共用）：
-        #   基础（<10%）：间隙 10% L，上下两端各 5% L
+        #   基础（<10%）：间隙 15% L，上下两端各 5% L
         #   >=10%     ：间隙 8% L
         #   >=25%     ：间隙 3% L
         # 两端留白统一 5% L
@@ -905,7 +905,7 @@ class ImageProcessor:
         elif img_ratio >= 0.10:
             gap_ratio = 0.08
         else:
-            gap_ratio = 0.10
+            gap_ratio = 0.15
         # 两端留白统一 5% L（不再区分上下）
         top_ratio, bottom_ratio = 0.05, 0.05
         gap = long_side * gap_ratio
