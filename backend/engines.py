@@ -964,7 +964,6 @@ class ImageProcessor:
         # 其余线条照常绘制。
         stripe_rot = np.zeros((side, side), np.uint8)
         ext_len = max(1.0, float(ext_hi - ext_lo))
-        min_thick = max(1.0, float(max(1, int(round(long_side * 0.08)))) - 0.5)
         for pos in positions:
             cand = np.zeros((side, side), np.uint8)
             if stack_vertical:
@@ -972,7 +971,9 @@ class ImageProcessor:
             else:
                 cand[pos:pos + thick, ext_lo:ext_hi] = 255
             visible = int(((cand > 0) & (rot_mask > 0)).sum())
-            if visible / ext_len < min_thick:
+            # 可见厚度必须等于算出的线厚，否则不显示这一条
+            # （被遮罩边界裁短、形状变薄的线条跳过）
+            if abs(visible / ext_len - thick) > 0.5:
                 continue
             stripe_rot |= cand
 
