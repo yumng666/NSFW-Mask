@@ -702,22 +702,24 @@ input[type="color"] {
 figure { margin: 0; }
 figcaption { font-size: 12px; color: var(--text-dim); margin-bottom: 6px; }
 
+/* 平铺：外框贴合图片、无内边距；尺寸由 alignResultToEditor() 同步两侧 */
 .editor-stage, .imgwrap {
   position: relative;
-  border: 1px solid var(--line);
+  border: 0;
   border-radius: var(--radius);
   background: var(--stage);
   overflow: hidden;
+  max-width: 100%;
+  margin: 0 auto;
+  padding: 0;
 }
-.editor-stage { padding: 8px; line-height: 0; }
+.editor-stage { line-height: 0; }
 .imgwrap {
-  padding: 8px;
-  min-height: 140px;
   display: flex;
   align-items: center;
   justify-content: center;
 }
-#editorCanvas, .imgwrap img { border-radius: 9px; }
+#editorCanvas, .imgwrap img { border-radius: 0; }
 .imgwrap img { max-width: 100%; display: block; position: relative; z-index: 1; }
 .fade { transition: opacity 0.25s; }
 
@@ -974,7 +976,7 @@ figcaption { font-size: 12px; color: var(--text-dim); margin-bottom: 6px; }
 }
 .keybox .tree-select .tree-btn .tree-label { overflow: visible; }
 .keybox .tree-select .tree-btn .caret { width: 10px; height: 10px; background-size: 10px 10px; }
-.keybox .tree-select .tree-panel { left: 0; right: auto; min-width: 108px; width: max-content; }
+.keybox .tree-select .tree-panel { left: auto; right: 0; min-width: 108px; width: max-content; }
 
 .editor-busy { opacity: 0.55; pointer-events: none; }
 

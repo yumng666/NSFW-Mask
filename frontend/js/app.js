@@ -1132,27 +1132,49 @@
     const compare = document.querySelector('.compare');
     const figure = compare ? compare.querySelector('.result-col figure') : null;
     const canvas = document.getElementById('editorCanvas');
-    const imgwrap = document.getElementById('processedImg')
-      ? document.getElementById('processedImg').parentElement
-      : null;
-    if (!compare || !canvas || !figure || !imgwrap) return;
+    const img = document.getElementById('processedImg');
+    const stage = canvas ? canvas.parentElement : null;
+    const imgwrap = img ? img.parentElement : null;
+    const editorCell = document.querySelector('.editor-cell');
+    const resultCol = document.querySelector('.result-col');
+    if (!compare || !figure || !canvas || !img || !stage || !imgwrap || !editorCell || !resultCol) return;
+
     const panel = document.getElementById('editorPanel');
     // 先复位，避免重复计算累积漂移
     figure.style.marginTop = '';
-    imgwrap.style.maxWidth = '';
     if (!panel || panel.classList.contains('hidden')) return;
-    // 窄屏（手机端）是单列上下排列，不需要左右图对齐
+
+    const natW = canvas.width || 0;
+    const natH = canvas.height || 0;
+    if (natW < 2 || natH < 2) return;
+
+    // 两侧图框都按同一份可用空间与同一原始宽高比算出完全相同的显示尺寸，
+    // 外框直接贴合图片（无内边距/边框），因此不会有黑边空隙，尺寸也严格一致。
     const cols = getComputedStyle(compare).gridTemplateColumns.split(' ').filter(Boolean);
+    const availW = Math.max(80, Math.floor(Math.min(editorCell.clientWidth, resultCol.clientWidth)));
+    const availH = Math.max(80, Math.floor(window.innerHeight * 0.64));
+    const scale = Math.min(availW / natW, availH / natH);
+    const w = Math.max(24, Math.round(natW * scale));
+    const h = Math.max(24, Math.round(natH * scale));
+
+    stage.style.width = w + 'px';
+    stage.style.height = h + 'px';
+    imgwrap.style.width = w + 'px';
+    imgwrap.style.height = h + 'px';
+    [canvas, img].forEach((el) => {
+      el.style.width = w + 'px';
+      el.style.height = h + 'px';
+      el.style.maxWidth = 'none';
+      el.style.maxHeight = 'none';
+    });
+
+    // 窄屏（手机端）单列上下排列，只统一尺寸，不做左右垂直对齐
     if (cols.length < 2) return;
-
-    const cr = compare.getBoundingClientRect();
-    // 等大由 CSS 保证（两侧同一套 max-width / max-height）；这里只做垂直对齐。
     const cvr = canvas.getBoundingClientRect();
+    const ivr = img.getBoundingClientRect();
     if (cvr.width < 10 || cvr.height < 10) return;
-
-    // 平行：图注+图片整体下移，使图片顶部与画布顶部对齐
-    const iw = imgwrap.getBoundingClientRect();
-    const delta = Math.round((cvr.top - cr.top) - (iw.top - cr.top));
+    // 右侧图片顶部与左侧画布顶部对齐（用图片本身的位置，不含任何外框）
+    const delta = Math.round(cvr.top - ivr.top);
     if (delta > 0) figure.style.marginTop = delta + 'px';
   }
 
@@ -1164,6 +1186,7 @@
       alignResultToEditor();
     });
   }
+  processedImg.addEventListener('load', scheduleAlign);
   window.addEventListener('resize', scheduleAlign);
   // 语言切换、字体加载、提示文字换行等都会改变左栏高度 —— 用尺寸观察器
   // 兜底，保证结果图始终与画布等大且顶部平行。

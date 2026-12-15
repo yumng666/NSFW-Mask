@@ -888,9 +888,9 @@ class ImageProcessor:
         long_side = float(max(bw, bh))
 
         thick = max(1, int(round(long_side * 0.08)))
-        # 厚度基准 8% L，上限为图片最长边的 0.66%
+        # 厚度基准 8% L，上限为图片最长边的 0.8%
         if image_long:
-            thick = min(thick, max(1, int(round(0.0066 * float(image_long)))))
+            thick = min(thick, max(1, int(round(0.008 * float(image_long)))))
 
 
         # 间距与两端边距按"区域长边占图片长边比例"分三档
@@ -960,7 +960,7 @@ class ImageProcessor:
             ]
 
         # 逐条绘制：某一条线在遮罩内的可见厚度不足区域最长边的 8% 时
-        # （被边界裁剩的窄条，或被 0.66% 上限压细的线），只跳过这一条，
+        # （被边界裁剩的窄条，或被 0.8% 上限压细的线），只跳过这一条，
         # 其余线条照常绘制。
         stripe_rot = np.zeros((side, side), np.uint8)
         for pos in positions:
