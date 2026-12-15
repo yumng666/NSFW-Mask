@@ -888,9 +888,9 @@ class ImageProcessor:
         long_side = float(max(bw, bh))
 
         thick = max(1, int(round(long_side * 0.08)))
-        # 厚度基准 8% L，上限为图片最长边的 1%
+        # 厚度基准 8% L，上限为图片最长边的 0.66%
         if image_long:
-            thick = min(thick, max(1, int(round(0.01 * float(image_long)))))
+            thick = min(thick, max(1, int(round(0.0066 * float(image_long)))))
 
         # 显示过滤：厚度不足 8 像素的线条太小、视觉上只剩噪点，直接不绘制
         # （该区域的遮罩数据与涂抹操作不受影响，只是不产出线条）
@@ -899,18 +899,18 @@ class ImageProcessor:
 
         # 间距与两端边距按"区域长边占图片长边比例"分三档
         # （自动检测与手动遮罩共用）：
-        #   基础（<10%）：间隙 15% L，上下两端各 5% L
-        #   >=10%     ：间隙 8% L
-        #   >=25%     ：间隙 3% L
+        #   基础（<10%）：间隙 20% L，上下两端各 5% L
+        #   >=10%     ：间隙 15% L
+        #   >=25%     ：间隙 15% L
         # 两端留白统一 5% L
         # 另有全局上限：任何间隙都不超过图片最长边的 10%
         img_ratio = (long_side / float(image_long)) if image_long else 0.0
         if img_ratio >= 0.25:
-            gap_ratio = 0.03
-        elif img_ratio >= 0.10:
-            gap_ratio = 0.08
-        else:
             gap_ratio = 0.15
+        elif img_ratio >= 0.10:
+            gap_ratio = 0.15
+        else:
+            gap_ratio = 0.20
         # 两端留白统一 5% L（不再区分上下）
         top_ratio, bottom_ratio = 0.05, 0.05
         gap = long_side * gap_ratio
