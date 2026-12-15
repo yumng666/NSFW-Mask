@@ -970,16 +970,14 @@ class ImageProcessor:
             else:
                 cand[pos:pos + thick, ext_lo:ext_hi] = 255
             overlap = (cand > 0) & (rot_mask > 0)
-            visible = int(overlap.sum())
-            # 该线在遮罩内的真实长度（沿长度方向最长一列/行的覆盖数）。
-            # 不能用 bbox 长度 ext_hi-ext_lo：它含 pad 和旋转外扩，会把完整
-            # 线的可见厚度算小、逐条误杀（大图+椭圆/SAM 轮廓整区无线条的根因）。
+            # 线厚 = 该线在遮罩内**横向（厚度方向）的最大覆盖宽度**。
+            # 不能被"长度方向"的裁短/弧线过渡拉低：椭圆边缘线只是长度变短、
+            # 横向仍满厚时应当照常显示；只有横向真正被切掉（最贴边的线）才跳过。
             if stack_vertical:
-                col = overlap[:, pos:pos + thick].sum(axis=0)
+                width = overlap[:, pos:pos + thick].sum(axis=1).max()
             else:
-                col = overlap[pos:pos + thick, :].sum(axis=1)
-            real_len = int(col.max()) if col.size else 0
-            if real_len <= 0 or visible / float(real_len) < thick - 0.5:
+                width = overlap[pos:pos + thick, :].sum(axis=0).max()
+            if int(width) < thick - 0.5:
                 continue
             stripe_rot |= cand
 
