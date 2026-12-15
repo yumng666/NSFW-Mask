@@ -892,9 +892,9 @@ class ImageProcessor:
         if image_long:
             thick = min(thick, max(1, int(round(0.0066 * float(image_long)))))
 
-        # 显示过滤：厚度不足 8 像素的线条太小、视觉上只剩噪点，直接不绘制
-        # （该区域的遮罩数据与涂抹操作不受影响，只是不产出线条）
-        if thick < 8:
+        # 显示过滤：线厚小于区域最长边的 8% 时不绘制（被 0.66% 图长边上限
+        # 压细的线条视觉上只剩噪点）。该区域的遮罩数据与涂抹操作不受影响。
+        if thick < max(1, int(round(long_side * 0.08))):
             return roi
 
         # 间距与两端边距按"区域长边占图片长边比例"分三档
