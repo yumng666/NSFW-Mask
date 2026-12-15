@@ -1,11 +1,11 @@
-// 手机端 UI 增强：把「打码规则 / 检测灵敏度 / 遮罩形状」的原生 select 弹窗
-// 替换为内联树形展开面板（点击字段 → 下方展开选项树，点选即生效并收起）。
-// 仅窄屏启用；原 select 保留并隐藏，值与 change 事件完全同步，app.js 无感知。
+// 自定义下拉组件：把页面上所有原生 <select>（语言 / 打码规则 / 检测灵敏度 /
+// 遮罩形状）替换为统一主题的下拉菜单。原 select 留在 DOM 中隐藏，值与 change
+// 事件完全同步，app.js / i18n.js 无感知。桌面与手机端通用。
 (function () {
   'use strict';
 
-  var MQ = window.matchMedia('(max-width: 700px)');
-  var upgraded = []; // { select, wrapper }
+  var SELECTORS = ['#langSelect', '#ruleset', '#sensitivity', '#shapeMask'];
+  var upgraded = [];
 
   function selectedText(select) {
     var opt = select.options[select.selectedIndex];
@@ -14,7 +14,10 @@
 
   function closeAll(except) {
     upgraded.forEach(function (u) {
-      if (u.wrapper !== except) u.wrapper.classList.remove('open');
+      if (u.wrapper !== except) {
+        u.wrapper.classList.remove('open');
+        u.btn.setAttribute('aria-expanded', 'false');
+      }
     });
   }
 
@@ -25,17 +28,24 @@
     var btn = document.createElement('button');
     btn.type = 'button';
     btn.className = 'tree-btn';
+    btn.setAttribute('aria-haspopup', 'listbox');
+    btn.setAttribute('aria-expanded', 'false');
     var label = document.createElement('span');
     label.className = 'tree-label';
     label.textContent = selectedText(select);
     var caret = document.createElement('span');
     caret.className = 'caret';
-    caret.textContent = '▶';
+    caret.setAttribute('aria-hidden', 'true');
     btn.appendChild(label);
     btn.appendChild(caret);
 
     var panel = document.createElement('div');
     panel.className = 'tree-panel';
+    panel.setAttribute('role', 'listbox');
+    if (select.id) {
+      panel.id = select.id + 'Menu';
+      btn.setAttribute('aria-controls', panel.id);
+    }
 
     function rebuild() {
       panel.textContent = '';
@@ -43,14 +53,18 @@
         var item = document.createElement('button');
         item.type = 'button';
         item.className = 'tree-opt' + (opt.selected ? ' active' : '');
+        item.setAttribute('role', 'option');
+        item.setAttribute('aria-selected', opt.selected ? 'true' : 'false');
         item.textContent = opt.textContent;
-        item.addEventListener('click', function () {
+        item.addEventListener('click', function (e) {
+          e.stopPropagation();
           if (select.value !== opt.value) {
             select.value = opt.value;
             select.dispatchEvent(new Event('change', { bubbles: true }));
           }
           label.textContent = selectedText(select);
-          wrapper.classList.remove('open');
+          closeAll(null);
+          btn.focus();
         });
         panel.appendChild(item);
       });
@@ -61,10 +75,18 @@
       var willOpen = !wrapper.classList.contains('open');
       closeAll(wrapper);
       if (willOpen) {
-        rebuild(); // 展开前重建，保证高亮与当前值一致
+        rebuild(); // 展开前重建，保证高亮与当前值/语言一致
         wrapper.classList.add('open');
+        btn.setAttribute('aria-expanded', 'true');
       } else {
         wrapper.classList.remove('open');
+        btn.setAttribute('aria-expanded', 'false');
+      }
+    });
+    btn.addEventListener('keydown', function (e) {
+      if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+        e.preventDefault();
+        if (!wrapper.classList.contains('open')) btn.click();
       }
     });
 
@@ -72,13 +94,24 @@
       label.textContent = selectedText(select);
     });
 
+    // 点 label 文字也能展开下拉
+    var lab = select.id ? document.querySelector('label[for="' + select.id + '"]') : null;
+    if (lab) {
+      lab.addEventListener('click', function (e) {
+        e.preventDefault();
+        e.stopPropagation();
+        if (!wrapper.classList.contains('open')) btn.click();
+        else closeAll(null);
+      });
+    }
+
     select.style.display = 'none';
     select.parentNode.insertBefore(wrapper, select);
-    wrapper.appendChild(btn);      // 修复：按钮必须挂进容器，否则控件整个消失
-    wrapper.appendChild(select);   // select 移入 wrapper，保持 DOM 邻近
+    wrapper.appendChild(btn);
+    wrapper.appendChild(select);
     wrapper.appendChild(panel);
 
-    upgraded.push({ select: select, wrapper: wrapper });
+    upgraded.push({ select: select, wrapper: wrapper, btn: btn, label: label, panel: panel, rebuild: rebuild });
   }
 
   /** 模型加载横幅：仅 App 内启用（桌面版服务就绪后才打开页面，无需轮询）。 */
@@ -103,28 +136,19 @@
   }
 
   function init() {
-    if (!MQ.matches) return;
-    ['#ruleset', '#sensitivity', '#shapeMask'].forEach(function (sel) {
+    SELECTORS.forEach(function (sel) {
       var el = document.querySelector(sel);
       if (el && !upgraded.some(function (u) { return u.select === el; })) upgrade(el);
     });
     document.addEventListener('click', function () { closeAll(null); });
-  }
-
-  // 窗口从窄变宽时还原原生 select，避免桌面端出现自绘组件
-  if (MQ.addEventListener) {
-    MQ.addEventListener('change', function (e) {
-      if (!e.matches) {
-        upgraded.forEach(function (u) {
-          u.wrapper.classList.remove('open');
-          u.select.style.display = '';
-          if (u.wrapper.parentNode) {
-            u.wrapper.parentNode.insertBefore(u.select, u.wrapper);
-            u.wrapper.parentNode.removeChild(u.wrapper);
-          }
-        });
-        upgraded = [];
-      }
+    document.addEventListener('keydown', function (e) {
+      if (e.key === 'Escape') closeAll(null);
+    });
+    document.addEventListener('i18n:changed', function () {
+      upgraded.forEach(function (u) {
+        u.label.textContent = selectedText(u.select);
+        if (u.wrapper.classList.contains('open')) u.rebuild();
+      });
     });
   }
 

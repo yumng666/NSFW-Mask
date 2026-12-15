@@ -765,6 +765,50 @@
     });
   });
 
+  // 打码方式：选中背景是一块连续移动的滑块，位置/宽度跟随目标项，
+  // 快速切换时从当前位置接着走（CSS transition 可被中途打断重定向）。
+  const modeRow = document.querySelector('.radio-row');
+  const modeSlider = modeRow ? modeRow.querySelector('.radio-slider') : null;
+  function placeModeSlider(animate) {
+    if (!modeRow || !modeSlider) return;
+    const checked = modeRow.querySelector('input[name="mode"]:checked');
+    const target = checked ? checked.closest('.radio') : null;
+    if (!target) return;
+    const rowRect = modeRow.getBoundingClientRect();
+    const tr = target.getBoundingClientRect();
+    if (!tr.width) return;
+    const x = tr.left - rowRect.left - modeRow.clientLeft;
+    const y = tr.top - rowRect.top - modeRow.clientTop;
+    const act = (getComputedStyle(target).getPropertyValue('--act') || '').trim();
+    if (!animate) modeSlider.classList.add('no-anim');
+    modeSlider.style.width = tr.width + 'px';
+    modeSlider.style.height = tr.height + 'px';
+    modeSlider.style.transform = 'translate(' + x + 'px, ' + y + 'px)';
+    if (act) modeSlider.style.backgroundColor = act;
+    if (!animate) {
+      void modeSlider.offsetWidth;
+      requestAnimationFrame(() => modeSlider.classList.remove('no-anim'));
+    }
+  }
+  if (modeRow && modeSlider) {
+    modeRow.addEventListener('change', (event) => {
+      if (event.target && event.target.name === 'mode') placeModeSlider(true);
+    });
+    let modeRaf = null;
+    const queueModePlace = () => {
+      if (modeRaf) return;
+      modeRaf = requestAnimationFrame(() => {
+        modeRaf = null;
+        placeModeSlider(false);
+      });
+    };
+    window.addEventListener('resize', queueModePlace);
+    if (window.ResizeObserver) new ResizeObserver(queueModePlace).observe(modeRow);
+    if (document.fonts && document.fonts.ready) document.fonts.ready.then(queueModePlace);
+    document.addEventListener('i18n:changed', queueModePlace);
+    placeModeSlider(false);
+  }
+
   intensity.addEventListener('input', (event) => {
     intensityVal.textContent = event.target.value;
   });
