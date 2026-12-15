@@ -58,7 +58,7 @@ const I18N = {
     dropzone_title: '点击选择图片，或把图片 / 整个文件夹拖到这里',
     dropzone_title_mobile: '点击选择图片，支持多选',
     dropzone_hint_mobile: '支持 JPG / PNG / WEBP，单张最大 10 MB。',
-    dropzone_hint: '支持 JPG / PNG / WEBP，单张最大 10 MB。拖入文件夹时会自动处理其中全部图片，结果输出到 output/ 下的同名文件夹',
+    dropzone_hint: '支持 JPG / PNG / WEBP · 单张最大 10 MB · 可拖入文件夹批量处理',
 
     queue_title: '处理队列',
     files_unit: 'Files',
@@ -204,7 +204,7 @@ const I18N = {
 
     controls_title: 'Options',
     censor_mode: 'Censoring method',
-    mode_blur: 'Gaussian blur',
+    mode_blur: 'Blur',
     mode_pixel: 'Mosaic',
     mode_solid: 'Solid fill',
     mode_line: 'Lines',
@@ -244,7 +244,7 @@ const I18N = {
     dropzone_title: 'Click to pick images, or drag images / a whole folder here',
     dropzone_title_mobile: 'Tap to pick images (multi-select)',
     dropzone_hint_mobile: 'JPG / PNG / WEBP, up to 10 MB each.',
-    dropzone_hint: 'JPG / PNG / WEBP, up to 10 MB each. Drop a folder to process every image inside; results go into a same-named folder under output/',
+    dropzone_hint: 'JPG / PNG / WEBP · up to 10 MB each · drop a folder to process all images inside',
 
     queue_title: 'Queue',
     files_unit: 'Files',
@@ -430,7 +430,7 @@ const I18N = {
     dropzone_title: 'クリックして選択、または画像 / フォルダをここにドロップ',
     dropzone_title_mobile: '画像を選択（複数可）',
     dropzone_hint_mobile: 'JPG / PNG / WEBP、1 枚最大 10 MB。',
-    dropzone_hint: 'JPG / PNG / WEBP、1枚 10MB まで。フォルダをドロップすると中の全画像を処理し、結果は output/ 下の同名フォルダに出力されます',
+    dropzone_hint: 'JPG / PNG / WEBP · 1 枚最大 10 MB · フォルダをドロップして一括処理',
 
     queue_title: '処理キュー',
     files_unit: '件',

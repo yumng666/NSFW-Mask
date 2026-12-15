@@ -222,7 +222,22 @@
     if (s.shapeMask) shapeMask.value = s.shapeMask;
     if (s.feather) feather.value = s.feather;
     featherVal.textContent = feather.value;
+    syncRangeFills();
   }
+
+  // 滑块已走过的部分用强调色填充（--fill 交给 CSS 画轨道渐变）
+  function syncRangeFills() {
+    document.querySelectorAll('input[type="range"]').forEach((el) => {
+      const min = Number(el.min) || 0;
+      const max = Number(el.max) || 100;
+      const val = Number(el.value);
+      const pct = max > min ? ((val - min) / (max - min)) * 100 : 0;
+      el.style.setProperty('--fill', pct.toFixed(1) + '%');
+    });
+  }
+  document.addEventListener('input', (event) => {
+    if (event.target && event.target.type === 'range') syncRangeFills();
+  });
 
   function saveSettings() {
     try {

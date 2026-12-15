@@ -68,10 +68,6 @@
         <option value="pixiv" selected data-i18n="ruleset_pixiv">pixiv 投稿规范</option>
         <option value="strict" data-i18n="ruleset_strict">严格（全部敏感部位）</option>
       </select>
-      <p class="hint">
-        <span data-i18n="ruleset_hint">pixiv 规范：只遮性器官与肛门（阴蒂、阴部、阴茎、肛门），臀部、胸部不打，便于过审。</span>
-        <strong data-i18n="ruleset_hint_strong">模型分不清"掰开/没掰开"，也分不出睾丸，这类误差请在手动涂抹里修正。</strong>
-      </p>
     </div>
 
     <div class="field">
@@ -82,11 +78,6 @@
         <option value="balanced" data-i18n="sens_balanced">标准 · 门槛 0.30，难姿势容易漏</option>
         <option value="strict" data-i18n="sens_strict">严格 · 少误杀，可能漏</option>
       </select>
-      <p class="hint">
-        <span data-i18n="sensitivity_hint">交合、口交这类难姿势的给分普遍只有 0.10~0.30，用「标准」档会被门槛丢掉 —— </span>
-        <strong data-i18n="sensitivity_hint_strong">该遮没遮就选「最高召回」。</strong>
-        <span data-i18n="sensitivity_hint_fg">女性阴部与男性生殖器各有专属门槛（NSFW_FG_THRESHOLD / NSFW_MG_THRESHOLD），可按需调整。</span>
-      </p>
     </div>
 
     <div class="field">
@@ -95,37 +86,26 @@
         <option value="shape" selected data-i18n="shape_contour">贴合部位轮廓（推荐）</option>
         <option value="rect" data-i18n="shape_rect">矩形框</option>
       </select>
-      <p class="hint" data-i18n="shape_hint">
-        贴合模式用 SAM 分割出部位的真实边界，只对轮廓内打码，不再把整个框涂成一个方块。矩形模式是原来的行为。
-      </p>
     </div>
 
     <div class="field">
       <label for="maskInset"><span data-i18n="mask_inset">遮罩内收</span> <output id="maskInsetVal">15</output> %</label>
       <input id="maskInset" type="range" min="0" max="40" step="1" value="15">
-      <p class="hint" data-i18n="mask_inset_hint">
-        检测框普遍偏松，往里收一圈能显著减少遮到周围的皮肤。15% 适合大多数情况；发现没遮住边缘再调小。
-      </p>
     </div>
 
     <div class="field">
       <label for="padding"><span data-i18n="padding">遮罩扩张</span> <output id="paddingVal">3</output> px</label>
       <input id="padding" type="range" min="0" max="60" step="1" value="3">
-      <p class="hint" data-i18n="padding_hint">
-        以检测框（矩形模式）或分割出的轮廓（贴合模式）为基准向外扩多少像素。0 = 最精准，不额外扩张。
-      </p>
     </div>
 
     <div class="field">
       <label for="feather"><span data-i18n="feather">边缘羽化</span> <output id="featherVal">2</output> px</label>
       <input id="feather" type="range" min="0" max="30" step="1" value="2">
-      <p class="hint" data-i18n="feather_hint">轮廓边缘的过渡宽度。0 = 硬边，数值越大越柔和。</p>
     </div>
 
     <div class="field">
       <label for="intensity"><span data-i18n="intensity">遮挡强度</span> <output id="intensityVal">51</output></label>
       <input id="intensity" type="range" min="11" max="151" step="2" value="51">
-      <p class="hint" data-i18n="intensity_hint">高斯模糊用半径，马赛克用块大小。数值越大遮挡越彻底。</p>
     </div>
 
     <div class="field">
@@ -134,7 +114,6 @@
 
     <div class="field">
       <button id="resetSettings" class="ghost-btn full" type="button" data-i18n="reset_settings">恢复默认设置</button>
-      <p class="hint" data-i18n="settings_hint">所有参数都会自动记住，下次打开保持上次的设置。</p>
     </div>
   </section>
 
@@ -143,6 +122,7 @@
     <h2 data-i18n="upload_title">上传图片</h2>
     <div id="dropzone" class="dropzone" tabindex="0" role="button"
          data-i18n-aria="dropzone_aria" aria-label="点击或拖拽图片到此处上传">
+      <svg class="dz-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 16V4"/><path d="m7 9 5-5 5 5"/><path d="M4 16v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/></svg>
       <p class="dz-title" data-i18n="dropzone_title">点击选择图片，或把图片 / 整个文件夹拖到这里</p>
       <p class="hint" data-i18n="dropzone_hint">支持 JPG / PNG / WEBP，单张最大 10 MB。拖入文件夹时会自动处理其中全部图片，结果输出到 output/ 下的同名文件夹</p>
     </div>
@@ -162,25 +142,27 @@
 <section id="editorPanel" class="hidden" aria-label="手动调整遮罩">
   <div class="scores-block" id="editorBlock">
     <h3 data-i18n="editor_title">手动调整遮罩</h3>
-    <p class="hint">
-      <span data-i18n="editor_hint">自动分割靠颜色边界工作，当部位与周围皮肤颜色接近时它会找不到边界。这里可以直接涂出要遮的范围 —— </span>
-      <strong data-i18n="editor_hint_strong">涂哪里就只打哪里</strong><span data-i18n="editor_hint_tail">，完全不受模型判断影响。红色区域会被打码。</span>
-    </p>
+    <p class="hint" data-i18n="editor_draw_hint">涂抹即可添加遮罩；画出闭合圈会自动填充圈内区域。</p>
     <div class="editor-toolbar">
-      <div class="tool-group">
-        <button id="toolPaint" class="tool-btn active" type="button" data-i18n="tool_paint">涂抹</button>
-        <button id="toolErase" class="tool-btn" type="button" data-i18n="tool_erase">擦除</button>
+      <div class="tb-row">
+        <div class="tool-group">
+          <button id="toolPaint" class="tool-btn active" type="button" data-i18n="tool_paint">涂抹</button>
+          <button id="toolErase" class="tool-btn" type="button" data-i18n="tool_erase">擦除</button>
+        </div>
+        <label class="tool-range" for="brushSize">
+          <span data-i18n="brush">笔刷</span> <output id="brushSizeVal">40</output> px
+          <input id="brushSize" type="range" min="8" max="200" step="2" value="40">
+        </label>
       </div>
-      <label class="tool-range" for="brushSize">
-        <span data-i18n="brush">笔刷</span> <output id="brushSizeVal">40</output> px
-        <input id="brushSize" type="range" min="8" max="200" step="2" value="40">
-      </label>
-      <button id="editorUndo" class="ghost-btn" type="button" disabled data-i18n="undo">撤回</button>
-      <button id="editorRedo" class="ghost-btn" type="button" disabled data-i18n="redo">恢复</button>
-      <button id="editorResetAuto" class="ghost-btn" type="button" data-i18n="reset_auto">恢复自动遮罩</button>
-      <button id="editorClear" class="ghost-btn" type="button" data-i18n="clear_all">全部清除</button>
-      <button id="editorApply" class="primary-btn small" type="button" data-i18n="apply_remask">按此遮罩重新打码</button>
-      <button id="editorNext" class="ghost-btn" type="button" data-i18n="next_image">下一张</button>
+      <div class="tb-row">
+        <button id="editorUndo" class="ghost-btn small" type="button" disabled data-i18n="undo">撤回</button>
+        <button id="editorRedo" class="ghost-btn small" type="button" disabled data-i18n="redo">恢复</button>
+        <button id="editorResetAuto" class="ghost-btn small" type="button" data-i18n="reset_auto">恢复自动遮罩</button>
+        <button id="editorClear" class="ghost-btn small" type="button" data-i18n="clear_all">全部清除</button>
+        <span class="tb-spacer"></span>
+        <button id="editorApply" class="primary-btn small" type="button" data-i18n="apply_remask">按此遮罩重新打码</button>
+        <button id="editorNext" class="ghost-btn small" type="button" data-i18n="next_image">下一张</button>
+      </div>
     </div>
     <div class="editor-stage">
       <canvas id="editorCanvas"></canvas>
@@ -188,7 +170,7 @@
     </div>
     <p class="hint" id="editorStatus">上传图片后即可在此手动调整遮罩。</p>
     <div class="editor-actions">
-      <button id="resetBtn" type="button" class="primary-btn small" data-i18n="start_over">清空重来</button>
+      <button id="resetBtn" type="button" class="ghost-btn small" data-i18n="start_over">清空重来</button>
     </div>
   </div>
 </section>
@@ -204,7 +186,6 @@
         <p id="summaryInfo" class="summary"></p>
       </div>
     <figure>
-      <figcaption data-i18n="result_img_caption">打码结果</figcaption>
       <div class="imgwrap">
         <div id="skeleton" class="skeleton hidden"></div>
         <img id="processedImg" class="fade" data-i18n-alt="result_img_alt" alt="打码后的图片">
