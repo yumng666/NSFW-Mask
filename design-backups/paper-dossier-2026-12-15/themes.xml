@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Theme.NsfwMask" parent="Theme.AppCompat.NoActionBar">
+        <item name="android:windowBackground">#eee7d6</item>
+        <item name="android:statusBarColor">#eee7d6</item>
+        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:navigationBarColor">#eee7d6</item>
+        <item name="android:windowLightNavigationBar">true</item>
+    </style>
+</resources>

@@ -1,0 +1,12 @@
+Backup: "The Declassified File" (paper dossier UI), 2026-12-15 22:24
+Git commit in nsfw-guard-hardened: 83a403c
+
+Files in this folder:
+- style.css            frontend/css/style.css
+- index.desktop.html   frontend/index.html (desktop page)
+- index.mobile.html    Android assets/frontend/index.html (mobile page)
+- desktop_app.py       pywebview shell splash/background colors (paper variant)
+- themes.xml           Android res/values/themes.xml (paper window bg)
+
+To restore: copy style.css + both index files back, and revert desktop_app.py /
+themes.xml from commit 83a403c (git checkout 83a403c -- <paths>).

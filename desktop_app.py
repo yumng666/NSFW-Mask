@@ -166,22 +166,31 @@ _single_instance()
 LOADING_HTML = """<!DOCTYPE html>
 <html><head><meta charset="utf-8"><style>
   body { margin:0; height:100vh; display:flex; flex-direction:column;
-         align-items:center; justify-content:center; gap:18px;
-         background:#eee7d6; color:#1d1913;
-         font-family:"Segoe UI", "Microsoft YaHei", sans-serif; }
-  .logo { display:flex; gap:5px; }
-  .logo i { width:16px; height:16px; border-radius:2px; animation:pulse 1.2s infinite; }
-  .logo i:nth-child(1){ background:#1d1913; animation-delay:0s }
-  .logo i:nth-child(2){ background:#1d4ed8; animation-delay:.15s }
-  .logo i:nth-child(3){ background:#c98c14; animation-delay:.3s }
-  @keyframes pulse { 0%,100%{opacity:.25} 50%{opacity:1} }
-  h1 { font-family: Georgia, "Times New Roman", serif; font-size:26px; font-weight:700;
-       letter-spacing:.02em; text-transform:uppercase; margin:0; }
-  h1 span { font-family: ui-monospace, Consolas, monospace; color:#857b66; font-size:10px;
-            letter-spacing:.08em; text-transform:uppercase; margin-left:10px; }
-  p { color:#5f5747; font-size:12px; font-family: ui-monospace, Consolas, monospace; margin:0; }
+         align-items:center; justify-content:center; gap:16px;
+         background:#0a0f1a; color:#e9effa;
+         font-family:"Segoe UI", "Microsoft YaHei", system-ui, sans-serif; }
+  .logo { display:grid; grid-template-columns:repeat(3, 12px); gap:3px; }
+  .logo i { width:12px; height:12px; border-radius:3px; animation:pulse 1.4s infinite; }
+  .logo i:nth-child(1){ background:#38bdf8; animation-delay:0s }
+  .logo i:nth-child(2){ background:#22d3ee; animation-delay:.08s }
+  .logo i:nth-child(3){ background:#2dd4bf; animation-delay:.16s }
+  .logo i:nth-child(4){ background:#6366f1; animation-delay:.24s }
+  .logo i:nth-child(5){ background:#fb923c; animation-delay:.32s }
+  .logo i:nth-child(6){ background:#8b5cf6; animation-delay:.40s }
+  .logo i:nth-child(7){ background:#a78bfa; animation-delay:.48s }
+  .logo i:nth-child(8){ background:#818cf8; animation-delay:.56s }
+  .logo i:nth-child(9){ background:#60a5fa; animation-delay:.64s }
+  @keyframes pulse { 0%,100%{opacity:.3} 50%{opacity:1} }
+  h1 { font-size:22px; font-weight:800; letter-spacing:-.01em; margin:0; }
+  h1 span { font-family: ui-monospace, Consolas, monospace; font-weight:500;
+            color:#93a4bf; font-size:10px; letter-spacing:.04em; margin-left:8px; }
+  p { color:#93a4bf; font-size:12px; margin:0; }
+  @media (prefers-color-scheme: light) {
+    body { background:#eef3fa; color:#152238; }
+    h1 span, p { color:#546a8c; }
+  }
 </style></head><body>
-  <div class="logo"><i></i><i></i><i></i></div>
+  <div class="logo"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
   <h1>NSFW Mask<span>by yumng</span></h1>
   <p>正在启动，首次运行约需 1 分钟，请稍候…</p>
 </body></html>"""
@@ -390,7 +399,7 @@ def main() -> None:
         width=1280,
         height=860,
         min_size=(960, 640),
-        background_color="#eee7d6",
+        background_color="#eef3fa" if _system_is_light() else "#0a0f1a",
         **({"x": saved_pos[0], "y": saved_pos[1]} if saved_pos else {}),
     )
     _dress_titlebar()
@@ -423,7 +432,7 @@ def main() -> None:
                 threading.Thread(target=_warmup, daemon=True).start()
             else:
                 window.load_html(
-                    '<body style="background:#eee7d6;color:#b42318;display:flex;'
+                    '<body style="background:#0a0f1a;color:#f87171;display:flex;'
                     'height:100vh;align-items:center;justify-content:center;'
                     'font-family:sans-serif">后端启动失败，请重启程序</body>'
                 )
