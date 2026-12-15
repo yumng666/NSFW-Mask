@@ -330,13 +330,6 @@ p { margin: 0 0 8px; }
 [data-idx="05"] { --s1: #2dd4bf; --s2: #38bdf8; --s3: #60a5fa; }
 [data-idx="06"] { --s1: #a78bfa; --s2: #818cf8; --s3: #fb923c; }
 
-[data-idx]::after {
-  content: '';
-  flex: 1 1 16px;
-  min-width: 10px;
-  height: 1px;
-  background: var(--line);
-}
 .panel-head > [data-idx] { flex: 1 1 auto; min-width: 0; }
 
 .panel-head {
@@ -366,12 +359,10 @@ p { margin: 0 0 8px; }
 /* ---------- 左侧处理选项 ---------- */
 .controls .field {
   margin: 0;
-  padding: 13px 0 0;
+  padding: 15px 0 0;
   border: 0;
-  border-top: 1px solid var(--line);
 }
-.controls > h2 + .field { border-top: 0; padding-top: 12px; }
-#colorPickerContainer:not(.hidden) + .field { border-top-color: transparent; }
+.controls > h2 + .field { padding-top: 13px; }
 .controls .field:last-child { padding-bottom: 0; }
 
 .field { margin-bottom: 16px; border: 0; padding: 0; }
@@ -971,9 +962,19 @@ figcaption { font-size: 12px; color: var(--text-dim); margin-bottom: 6px; }
 .upload-actions { display: flex; gap: 10px; margin-top: 10px; }
 .upload-actions .primary-btn, .upload-actions .ghost-btn { flex: 1; }
 
-.lang-select { width: auto; min-width: 92px; flex: 0 0 auto; }
-.keybox .tree-select { width: auto; min-width: 118px; flex: 0 0 auto; order: 2; }
-.keybox .tree-select .tree-btn { padding: 7px 10px; min-width: 118px; }
+.lang-select { width: auto; min-width: 0; flex: 0 0 auto; }
+.keybox .tree-select { width: auto; min-width: 0; flex: 0 0 auto; order: 2; }
+.keybox .tree-select .tree-btn {
+  width: auto;
+  min-width: 0;
+  padding: 5px 8px;
+  gap: 6px;
+  font-size: 12px;
+  border-radius: 8px;
+}
+.keybox .tree-select .tree-btn .tree-label { overflow: visible; }
+.keybox .tree-select .tree-btn .caret { width: 10px; height: 10px; background-size: 10px 10px; }
+.keybox .tree-select .tree-panel { left: 0; right: auto; min-width: 108px; width: max-content; }
 
 .editor-busy { opacity: 0.55; pointer-events: none; }
 
@@ -1153,4 +1154,12 @@ figcaption { font-size: 12px; color: var(--text-dim); margin-bottom: 6px; }
 /* ---------- 动效收敛 ---------- */
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { transition: none !important; animation: none !important; }
+  /* 选中滑块是核心反馈：即便系统关闭动画，也让它在选项间滑动 */
+  .radio-row .radio-slider:not(.no-anim) {
+    transition:
+      transform 0.32s cubic-bezier(0.22, 0.9, 0.28, 1),
+      width 0.32s cubic-bezier(0.22, 0.9, 0.28, 1),
+      height 0.32s cubic-bezier(0.22, 0.9, 0.28, 1),
+      background-color 0.22s ease !important;
+  }
 }
