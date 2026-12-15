@@ -963,17 +963,23 @@ class ImageProcessor:
         # （被边界裁剩的窄条，或被 0.66% 上限压细的线），只跳过这一条，
         # 其余线条照常绘制。
         stripe_rot = np.zeros((side, side), np.uint8)
-        ext_len = max(1.0, float(ext_hi - ext_lo))
         for pos in positions:
             cand = np.zeros((side, side), np.uint8)
             if stack_vertical:
                 cand[ext_lo:ext_hi, pos:pos + thick] = 255
             else:
                 cand[pos:pos + thick, ext_lo:ext_hi] = 255
-            visible = int(((cand > 0) & (rot_mask > 0)).sum())
-            # 可见厚度必须等于算出的线厚，否则不显示这一条
-            # （被遮罩边界裁短、形状变薄的线条跳过）
-            if abs(visible / ext_len - thick) > 0.5:
+            overlap = (cand > 0) & (rot_mask > 0)
+            visible = int(overlap.sum())
+            # 该线在遮罩内的真实长度（沿长度方向最长一列/行的覆盖数）。
+            # 不能用 bbox 长度 ext_hi-ext_lo：它含 pad 和旋转外扩，会把完整
+            # 线的可见厚度算小、逐条误杀（大图+椭圆/SAM 轮廓整区无线条的根因）。
+            if stack_vertical:
+                col = overlap[:, pos:pos + thick].sum(axis=0)
+            else:
+                col = overlap[pos:pos + thick, :].sum(axis=1)
+            real_len = int(col.max()) if col.size else 0
+            if real_len <= 0 or visible / float(real_len) < thick - 0.5:
                 continue
             stripe_rot |= cand
 
