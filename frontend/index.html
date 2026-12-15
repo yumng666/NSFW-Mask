@@ -36,12 +36,13 @@
     <button id="keyFillBtn" type="button" class="ghost-btn key-only" data-i18n-title="key_fill_title" data-i18n="key_fill" title="从 data/api_key 读出密钥自动填入">一键填写</button>
     <button id="keySaveBtn" type="button" class="ghost-btn key-only" data-i18n="save">保存</button>
   </div>
+  <div class="tape" aria-hidden="true"></div>
 </header>
 
 <main class="layout">
 
   <section class="card controls" aria-label="处理选项">
-    <h2 data-i18n="controls_title">处理选项</h2>
+    <h2 data-i18n="controls_title" data-idx="01">处理选项</h2>
 
     <fieldset class="field">
       <legend data-i18n="censor_mode">打码方式</legend>
@@ -119,7 +120,7 @@
 
   <div class="right-col">
   <section class="card" aria-label="上传">
-    <h2 data-i18n="upload_title">上传图片</h2>
+    <h2 data-i18n="upload_title" data-idx="02">上传图片</h2>
     <div id="dropzone" class="dropzone" tabindex="0" role="button"
          data-i18n-aria="dropzone_aria" aria-label="点击或拖拽图片到此处上传">
       <svg class="dz-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 16V4"/><path d="m7 9 5-5 5 5"/><path d="M4 16v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/></svg>
@@ -130,7 +131,7 @@
   </section>
 <section id="batchPanel" class="card hidden" aria-label="队列">
   <div class="panel-head">
-    <h2 data-i18n="queue_title">处理队列</h2>
+    <h2 data-i18n="queue_title" data-idx="03">处理队列</h2>
     <span id="queueCount" class="pill">0 Files</span>
   </div>
   <div id="queueList" class="queue"></div>
@@ -141,7 +142,7 @@
   <div class="editor-cell">
 <section id="editorPanel" class="hidden" aria-label="手动调整遮罩">
   <div class="scores-block" id="editorBlock">
-    <h3 data-i18n="editor_title">手动调整遮罩</h3>
+    <h3 data-i18n="editor_title" data-idx="05">手动调整遮罩</h3>
     <p class="hint" data-i18n="editor_draw_hint">涂抹即可添加遮罩；画出闭合圈会自动填充圈内区域。</p>
     <div class="editor-toolbar">
       <div class="tb-row">
@@ -153,6 +154,8 @@
           <span data-i18n="brush">笔刷</span> <output id="brushSizeVal">40</output> px
           <input id="brushSize" type="range" min="8" max="200" step="2" value="40">
         </label>
+        <span class="tb-spacer"></span>
+        <button id="editorNext" class="ghost-btn small" type="button" data-i18n="next_image">下一张</button>
       </div>
       <div class="tb-row">
         <button id="editorUndo" class="ghost-btn small" type="button" disabled data-i18n="undo">撤回</button>
@@ -161,7 +164,6 @@
         <button id="editorClear" class="ghost-btn small" type="button" data-i18n="clear_all">全部清除</button>
         <span class="tb-spacer"></span>
         <button id="editorApply" class="primary-btn small" type="button" data-i18n="apply_remask">按此遮罩重新打码</button>
-        <button id="editorNext" class="ghost-btn small" type="button" data-i18n="next_image">下一张</button>
       </div>
     </div>
     <div class="editor-stage">
@@ -179,7 +181,7 @@
     <div class="result-col">
       <div class="result-head">
         <div class="panel-head">
-          <h2 data-i18n="results_title">处理结果</h2>
+          <h2 data-i18n="results_title" data-idx="04">处理结果</h2>
           <span id="blurLabel" class="pill">—</span>
         </div>
         <p id="fileNameDisplay" class="filename"></p>
@@ -198,7 +200,7 @@
   </div>
 
   <div class="scores-block">
-    <h3 data-i18n="decisions_title">检测明细</h3>
+    <h3 data-i18n="decisions_title" data-idx="06">检测明细</h3>
     <p class="hint" id="decisionsEmpty" data-i18n="decisions_empty_hint">模型检出的每一个部位及其处置结果。若某个位置该遮没遮，
       这里会写明原因（比如「分数低于门槛」），据此调整上方灵敏度即可。</p>
     <div id="decisionsContainer" class="decisions"></div>

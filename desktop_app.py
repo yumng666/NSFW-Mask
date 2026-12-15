@@ -167,21 +167,19 @@ LOADING_HTML = """<!DOCTYPE html>
 <html><head><meta charset="utf-8"><style>
   body { margin:0; height:100vh; display:flex; flex-direction:column;
          align-items:center; justify-content:center; gap:18px;
-         background:#0f172a; color:#e2e8f0;
+         background:#eee7d6; color:#1d1913;
          font-family:"Segoe UI", "Microsoft YaHei", sans-serif; }
-  .logo { display:flex; gap:6px; }
-  .logo i { width:18px; height:18px; border-radius:3px; animation:pulse 1.2s infinite; }
-  .logo i:nth-child(1){ background:#3b82f6; animation-delay:0s }
-  .logo i:nth-child(2){ background:#8b5cf6; animation-delay:.15s }
-  .logo i:nth-child(3){ background:#ec4899; animation-delay:.3s }
+  .logo { display:flex; gap:5px; }
+  .logo i { width:16px; height:16px; border-radius:2px; animation:pulse 1.2s infinite; }
+  .logo i:nth-child(1){ background:#1d1913; animation-delay:0s }
+  .logo i:nth-child(2){ background:#1d4ed8; animation-delay:.15s }
+  .logo i:nth-child(3){ background:#c98c14; animation-delay:.3s }
   @keyframes pulse { 0%,100%{opacity:.25} 50%{opacity:1} }
-  h1 { font-size:22px; font-weight:500; margin:0; }
-  h1 span { color:#94a3b8; font-size:14px; margin-left:8px; }
-  p { color:#94a3b8; font-size:13px; margin:0; }
-  @media (prefers-color-scheme: light) {
-    body { background:#f4f7fb; color:#1e293b; }
-    h1 span, p { color:#64748b; }
-  }
+  h1 { font-family: Georgia, "Times New Roman", serif; font-size:26px; font-weight:700;
+       letter-spacing:.02em; text-transform:uppercase; margin:0; }
+  h1 span { font-family: ui-monospace, Consolas, monospace; color:#857b66; font-size:10px;
+            letter-spacing:.08em; text-transform:uppercase; margin-left:10px; }
+  p { color:#5f5747; font-size:12px; font-family: ui-monospace, Consolas, monospace; margin:0; }
 </style></head><body>
   <div class="logo"><i></i><i></i><i></i></div>
   <h1>NSFW Mask<span>by yumng</span></h1>
@@ -392,7 +390,7 @@ def main() -> None:
         width=1280,
         height=860,
         min_size=(960, 640),
-        background_color="#f4f7fb" if _system_is_light() else "#0f172a",
+        background_color="#eee7d6",
         **({"x": saved_pos[0], "y": saved_pos[1]} if saved_pos else {}),
     )
     _dress_titlebar()
@@ -425,7 +423,7 @@ def main() -> None:
                 threading.Thread(target=_warmup, daemon=True).start()
             else:
                 window.load_html(
-                    '<body style="background:#0f172a;color:#f87171;display:flex;'
+                    '<body style="background:#eee7d6;color:#b42318;display:flex;'
                     'height:100vh;align-items:center;justify-content:center;'
                     'font-family:sans-serif">后端启动失败，请重启程序</body>'
                 )
