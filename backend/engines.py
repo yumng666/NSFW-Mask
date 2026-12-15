@@ -874,15 +874,15 @@ class ImageProcessor:
             bw = bx2 - bx1 + 1
             bh = by2 - by1 + 1
             if bw >= bh:                     # 长边已沿 x 轴
-                chosen = (mat, bx1, bx2, by1, by2)
+                chosen = (mat, bx1, bx2, by1, by2, rm)
                 break
         if chosen is None:
             rm, mat, (bx1, bx2, by1, by2) = rotated(float(angle))
             if bx2 <= bx1 or by2 <= by1:
                 return roi
-            chosen = (mat, bx1, bx2, by1, by2)
+            chosen = (mat, bx1, bx2, by1, by2, rm)
 
-        mat, bx1, bx2, by1, by2 = chosen
+        mat, bx1, bx2, by1, by2, rot_mask = chosen
         inv = cv2.invertAffineTransform(mat)
         bw, bh = bx2 - bx1 + 1, by2 - by1 + 1
         long_side = float(max(bw, bh))
@@ -892,10 +892,6 @@ class ImageProcessor:
         if image_long:
             thick = min(thick, max(1, int(round(0.0066 * float(image_long)))))
 
-        # 显示过滤：线厚小于区域最长边的 8% 时不绘制（被 0.66% 图长边上限
-        # 压细的线条视觉上只剩噪点）。该区域的遮罩数据与涂抹操作不受影响。
-        if thick < max(1, int(round(long_side * 0.08))):
-            return roi
 
         # 间距与两端边距按"区域长边占图片长边比例"分三档
         # （自动检测与手动遮罩共用）：
@@ -963,12 +959,22 @@ class ImageProcessor:
                 for i in range(count)
             ]
 
+        # 逐条绘制：某一条线在遮罩内的可见厚度不足区域最长边的 8% 时
+        # （被边界裁剩的窄条，或被 0.66% 上限压细的线），只跳过这一条，
+        # 其余线条照常绘制。
         stripe_rot = np.zeros((side, side), np.uint8)
+        ext_len = max(1.0, float(ext_hi - ext_lo))
+        min_thick = max(1.0, float(max(1, int(round(long_side * 0.08)))) - 0.5)
         for pos in positions:
+            cand = np.zeros((side, side), np.uint8)
             if stack_vertical:
-                stripe_rot[ext_lo:ext_hi, pos:pos + thick] = 255
+                cand[ext_lo:ext_hi, pos:pos + thick] = 255
             else:
-                stripe_rot[pos:pos + thick, ext_lo:ext_hi] = 255
+                cand[pos:pos + thick, ext_lo:ext_hi] = 255
+            visible = int(((cand > 0) & (rot_mask > 0)).sum())
+            if visible / ext_len < min_thick:
+                continue
+            stripe_rot |= cand
 
         stripe = cv2.warpAffine(
             stripe_rot, inv, (sub_roi.shape[1], sub_roi.shape[0]),
