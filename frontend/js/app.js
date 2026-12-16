@@ -1935,6 +1935,7 @@
   async function beginUpdate() {
     if (updateBusy || !pendingUpdate) return;
     updateBusy = true;
+    updateClosing = false;   // 重试更新（例如上次未授予安装权限）时允许再次触发“关闭并安装”
     if (updateError) { updateError.classList.add('hidden'); updateError.textContent = ''; }
     if (updateCancelBtn) updateCancelBtn.disabled = true;
     if (updateNowBtn) {
