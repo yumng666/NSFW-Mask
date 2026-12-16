@@ -2131,7 +2131,8 @@
             sendMove(nx, ny);
           }).catch(() => { drag = null; });
         } else {
-          drag = { offX: e.screenX - e.clientX, offY: e.screenY - e.clientY, last: e };
+          // 偏移 = 光标相对窗口左上角的距离（clientX/Y）；拖动时 新窗口左上 = screenX - clientX
+          drag = { offX: e.clientX, offY: e.clientY, last: e };
         }
       });
       dragEl.addEventListener('pointermove', (e) => {

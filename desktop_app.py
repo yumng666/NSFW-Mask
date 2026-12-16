@@ -225,7 +225,7 @@ LOADING_HTML = """<!DOCTYPE html>
     d.addEventListener('pointerdown', function(e){
       if(e.button!==0) return;
       d.setPointerCapture(e.pointerId);
-      drag={offX:e.screenX-e.clientX, offY:e.screenY-e.clientY};
+      drag={offX:e.clientX, offY:e.clientY};
       e.preventDefault();
     });
     window.addEventListener('pointermove', function(e){
