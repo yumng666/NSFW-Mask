@@ -754,7 +754,7 @@ input[type="color"] {
 .result-head .summary { margin-bottom: 0; }
 .result-col figure { margin-top: 0; }
 /* 右侧结果图与左侧编辑画布等大：两侧用同一套 max-width / max-height 约束 */
-.result-col .imgwrap { margin: 0 auto; }
+.result-col .imgwrap { margin: 0 auto 0 0; }   /* 结果图向左对齐 */
 .result-col .imgwrap img {
   max-width: 100%;
   max-height: 64vh;
@@ -774,7 +774,7 @@ figcaption { font-size: 12px; color: var(--text-dim); margin-bottom: 6px; }
   background: var(--stage);
   overflow: hidden;
   max-width: 100%;
-  margin: 0 auto;
+  margin: 0 auto 0 0;   /* 画布/结果图统一向左对齐，不再居中 */
   padding: 0;
 }
 .editor-stage { line-height: 0; }
