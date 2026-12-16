@@ -333,14 +333,13 @@ html[data-theme="light"] .logo {
 }
 
 /* ---------- 布局 ---------- */
+/* 随窗口宽度自适应（最大化时撑满屏幕，与顶栏左右对齐）；左侧面板在宽屏略增宽 */
 .layout {
   display: grid;
-  grid-template-columns: minmax(268px, 300px) 1fr;
+  grid-template-columns: clamp(300px, 19vw, 360px) 1fr;
   gap: 18px;
   padding: 18px 22px 24px;
   align-items: start;
-  max-width: 1720px;
-  margin: 0 auto;
 }
 
 .right-col {
@@ -1314,7 +1313,7 @@ html.maximized .win-resize { display: none; }
   align-items: center;
   justify-content: flex-end;
   gap: 4px;
-  padding: 10px 16px 10px 0;
+  padding: 10px 22px 10px 0;
 }
 .icon-btn {
   position: relative;
