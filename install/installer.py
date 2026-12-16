@@ -49,7 +49,7 @@ EMBED_ITEMS = [
     "NSFW-Mask.exe",
 ]
 
-APP_VERSION = "2.2.3"
+APP_VERSION = "2.2.4"
 MANIFEST_NAME = "install_manifest.json"
 
 TARGET_DEFAULT = os.path.join(
@@ -1055,6 +1055,30 @@ def _dress_titlebar(delay: float = 0.4) -> None:
     threading.Thread(target=run, daemon=True).start()
 
 
+def _wait_pid(pid: int, timeout: float = 150.0) -> None:
+    """被桌面端自更新拉起时，等待旧进程退出（文件句柄释放）后再替换文件。"""
+    if os.name != "nt" or pid <= 0:
+        return
+    try:
+        import ctypes
+
+        k32 = ctypes.windll.kernel32
+        SYNCHRONIZE = 0x00100000
+        handle = k32.OpenProcess(SYNCHRONIZE, False, int(pid))
+        if not handle:
+            return
+        try:
+            deadline = time.time() + timeout
+            while time.time() < deadline:
+                if k32.WaitForSingleObject(handle, 200) == 0:
+                    break
+        finally:
+            k32.CloseHandle(handle)
+        time.sleep(0.5)   # 留出句柄收尾时间
+    except Exception:
+        pass
+
+
 def main() -> None:
     webview.create_window(
         "NSFW Mask 安装向导",
@@ -1096,11 +1120,17 @@ def main() -> None:
 
 
 if __name__ == "__main__":
-    if AUTO:  # 无人值守自测：--auto gpu|cpu --root DIR [--model 640m|320n] [--no-shortcut] [--no-run]
+    if AUTO:  # 无人值守自测/自更新：--auto gpu|cpu --root DIR [--model 640m|320n] [--no-shortcut] [--no-run] [--wait-pid PID]
         gpu = "gpu" in sys.argv
         shortcut = "--no-shortcut" not in sys.argv
         run_after = "--no-run" not in sys.argv
         model = "640m" if "--model" in sys.argv and "640m" in sys.argv else "320n"
+        if "--wait-pid" in sys.argv:
+            try:
+                wait_pid = int(sys.argv[sys.argv.index("--wait-pid") + 1])
+            except Exception:
+                wait_pid = 0
+            _wait_pid(wait_pid)
         print(f"[auto] target={TARGET} gpu={gpu} model={model}")
         _run_install(gpu, TARGET, shortcut, run_after, model)
         sys.exit(0)

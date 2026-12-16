@@ -150,6 +150,7 @@
       if (!data.api_key) throw new Error('服务端没有密钥');
       apiKeyInput.value = data.api_key;
       syncStoredKey(currentKey());
+      try { markServiceConnected(); } catch (e) { /* 设置界面尚未初始化时忽略 */ }
       if (!auto) setStatus(t('key_filled'), 'ok');
     } catch (err) {
       if (auto) {
@@ -158,6 +159,7 @@
           setTimeout(() => fillKeyFromServer(true, attempt + 1), 1500);
         }
       } else {
+        try { markServiceDisconnected(); } catch (e) { /* 忽略 */ }
         setStatus(t('key_fill_fail') + err.message, 'error');
       }
     }
@@ -1536,5 +1538,688 @@
   // 初始化完成标记。写在最后一行，意味着上面所有元素查找与事件绑定都成功了。
   // 用途：在浏览器控制台执行 document.documentElement.dataset.appReady
   // 可快速判断"页面能打开但点不动"到底是脚本没执行，还是脚本执行了但逻辑有问题。
+  // ============================================================ 桌面端设置 / 更新 / 窗口壳
+  const BRIDGE = () => (window.pywebview && window.pywebview.api) || null;
+  const THEME_KEY = 'nsfw_theme_v1';
+  const AUTO_UPDATE_KEY = 'nsfw_auto_update_v1';
+
+  // ------------------------------------------------------------ 主题（深色/浅色）
+  const darkModeSwitch = $('darkModeSwitch');
+  let currentTheme = document.documentElement.getAttribute('data-theme') === 'light' ? 'light' : 'dark';
+
+  function syncThemeSwitch() {
+    if (darkModeSwitch) darkModeSwitch.checked = currentTheme === 'dark';
+  }
+  function applyTheme(theme, persist) {
+    currentTheme = theme === 'light' ? 'light' : 'dark';
+    document.documentElement.setAttribute('data-theme', currentTheme);
+    if (persist) {
+      try { localStorage.setItem(THEME_KEY, currentTheme); } catch (e) {}
+    }
+    syncThemeSwitch();
+    const b = BRIDGE();
+    if (b && b.set_window_theme) {
+      try { b.set_window_theme(currentTheme === 'dark'); } catch (e) {}
+    }
+  }
+  syncThemeSwitch();
+  if (darkModeSwitch) {
+    darkModeSwitch.addEventListener('change', () => {
+      applyTheme(darkModeSwitch.checked ? 'dark' : 'light', true);
+    });
+  }
+  if (window.matchMedia) {
+    const schemeMq = window.matchMedia('(prefers-color-scheme: light)');
+    const onSchemeChange = () => {
+      let saved = null;
+      try { saved = localStorage.getItem(THEME_KEY); } catch (e) {}
+      if (saved !== 'dark' && saved !== 'light') applyTheme(schemeMq.matches ? 'light' : 'dark', false);
+    };
+    if (schemeMq.addEventListener) schemeMq.addEventListener('change', onSchemeChange);
+    else if (schemeMq.addListener) schemeMq.addListener(onSchemeChange);
+  }
+
+  // ------------------------------------------------------------ 服务连接（本机 API Key）
+  const serviceDot = $('serviceDot');
+  const serviceStateText = $('serviceStateText');
+  const serviceDesc = $('serviceDesc');
+  const checkServiceBtn = $('checkServiceBtn');
+  let serviceState = 'idle';
+
+  function renderServiceUI() {
+    if (!serviceStateText || !serviceDot) return;
+    serviceDot.classList.remove('connected', 'failed');
+    if (serviceState === 'connected') {
+      serviceDot.classList.add('connected');
+      serviceStateText.textContent = t('service_connected');
+      if (serviceDesc) serviceDesc.textContent = t('service_desc_connected');
+    } else if (serviceState === 'failed') {
+      serviceDot.classList.add('failed');
+      serviceStateText.textContent = t('service_disconnected');
+      if (serviceDesc) serviceDesc.textContent = t('service_desc_failed');
+    } else if (serviceState === 'checking') {
+      serviceStateText.textContent = t('service_checking');
+      if (serviceDesc) serviceDesc.textContent = t('service_desc_idle');
+    } else {
+      serviceStateText.textContent = t('service_unchecked');
+      if (serviceDesc) serviceDesc.textContent = t('service_desc_idle');
+    }
+  }
+  function markServiceConnected() { serviceState = 'connected'; renderServiceUI(); }
+  function markServiceDisconnected() { serviceState = 'failed'; renderServiceUI(); }
+
+  async function runServiceCheck(silent) {
+    if (!checkServiceBtn) return false;
+    if (!silent) {
+      serviceState = 'checking';
+      renderServiceUI();
+      checkServiceBtn.disabled = true;
+    }
+    let ok = false;
+    try {
+      const resp = await fetch('/api/local-key', { cache: 'no-store' });
+      if (!resp.ok) throw new Error('HTTP ' + resp.status);
+      const data = await resp.json();
+      if (!data.api_key) throw new Error('empty key');
+      apiKeyInput.value = data.api_key;
+      syncStoredKey(currentKey());
+      markServiceConnected();
+      ok = true;
+      if (!silent) setStatus(t('key_filled'), 'ok');
+    } catch (err) {
+      if (silent) {
+        // 静默检查失败不打扰（可能只是页面还在初始化）；仅在已有 key 时视为已连接
+        if (currentKey()) markServiceConnected();
+      } else {
+        markServiceDisconnected();
+        setStatus(t('key_fill_fail') + err.message, 'error');
+      }
+    } finally {
+      if (!silent) checkServiceBtn.disabled = false;
+    }
+    return ok;
+  }
+  if (checkServiceBtn) {
+    checkServiceBtn.addEventListener('click', () => runServiceCheck(false));
+  }
+
+  // ------------------------------------------------------------ 设置弹窗开合
+  const settingsOverlay = $('settingsOverlay');
+  const settingsBtn = $('settingsBtn');
+  const settingsCloseBtn = $('settingsCloseBtn');
+
+  function isSettingsOpen() {
+    return !!(settingsOverlay && !settingsOverlay.classList.contains('hidden'));
+  }
+  function openSettings() {
+    if (!settingsOverlay) return;
+    settingsOverlay.classList.remove('hidden');
+    document.body.classList.add('modal-open');
+    if (settingsBtn) settingsBtn.setAttribute('aria-expanded', 'true');
+    refreshRuntimeSettings();
+    if (currentKey()) {
+      // 打开设置时静默核对一次本机密钥（不覆盖状态为失败）
+      runServiceCheck(true);
+    } else {
+      renderServiceUI();
+    }
+    setTimeout(() => { if (settingsCloseBtn) settingsCloseBtn.focus(); }, 30);
+  }
+  function closeSettings() {
+    if (!settingsOverlay) return;
+    settingsOverlay.classList.add('hidden');
+    document.body.classList.remove('modal-open');
+    if (settingsBtn) {
+      settingsBtn.setAttribute('aria-expanded', 'false');
+      settingsBtn.focus();
+    }
+  }
+  if (settingsBtn) settingsBtn.addEventListener('click', openSettings);
+  if (settingsCloseBtn) settingsCloseBtn.addEventListener('click', closeSettings);
+  if (settingsOverlay) {
+    settingsOverlay.addEventListener('mousedown', (e) => {
+      if (e.target === settingsOverlay) closeSettings();
+    });
+  }
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && isSettingsOpen()) {
+      if (document.querySelector('.tree-select.open')) return; // 先关下拉菜单
+      closeSettings();
+    }
+  });
+
+  // ------------------------------------------------------------ GitHub 跳转
+  const githubBtn = $('githubBtn');
+  if (githubBtn) {
+    githubBtn.addEventListener('click', () => {
+      const b = BRIDGE();
+      if (b && b.open_github) {
+        try { b.open_github(); return; } catch (e) {}
+      }
+      window.open('https://github.com/yumng666/NSFW-Mask', '_blank', 'noopener');
+    });
+  }
+
+  // ------------------------------------------------------------ 推理设置（显卡 / 模型）
+  const deviceControl = $('deviceControl');
+  const modelControl = $('modelControl');
+  const gpuHint = $('gpuHint');
+  const modelHint = $('modelHint');
+  const engineStatusMsg = $('engineStatusMsg');
+  const currentVersionText = $('currentVersionText');
+  let runtimeStateData = null;
+  let runtimeBusy = false;
+
+  function renderRuntimeSettings() {
+    const st = runtimeStateData;
+    if (!st) return;
+    if (currentVersionText && st.version) currentVersionText.textContent = 'v' + st.version;
+    if (deviceControl) {
+      Array.prototype.forEach.call(deviceControl.querySelectorAll('.seg-btn'), (btn) => {
+        const isOn = btn.getAttribute('data-device') === st.device;
+        btn.classList.toggle('active', isOn);
+        btn.setAttribute('aria-pressed', isOn ? 'true' : 'false');
+        btn.disabled = runtimeBusy || (btn.getAttribute('data-device') === 'gpu' && !st.gpu_available);
+      });
+    }
+    if (modelControl) {
+      Array.prototype.forEach.call(modelControl.querySelectorAll('.seg-btn'), (btn) => {
+        const isOn = btn.getAttribute('data-model') === st.model;
+        btn.classList.toggle('active', isOn);
+        btn.setAttribute('aria-pressed', isOn ? 'true' : 'false');
+        btn.disabled = runtimeBusy || (btn.getAttribute('data-model') === '640m' && !st.model_640m_available);
+      });
+    }
+    if (gpuHint) {
+      let hint;
+      let warn = false;
+      if (!st.gpu_available) {
+        hint = t('gpu_unavailable_hint');
+        warn = true;
+      } else {
+        hint = st.device === 'gpu' ? t('gpu_hint_gpu') : t('gpu_hint_cpu');
+      }
+      gpuHint.textContent = hint;
+      gpuHint.classList.toggle('warn', warn);
+    }
+    if (modelHint) {
+      let hint;
+      let warn = false;
+      if (st.model === '640m' && !st.model_640m_available) {
+        hint = t('model_unavailable_hint');
+        warn = true;
+      } else {
+        hint = st.model === '640m' ? t('model_hint_640m') : t('model_hint_320n');
+      }
+      modelHint.textContent = hint;
+      modelHint.classList.toggle('warn', warn);
+    }
+  }
+
+  async function refreshRuntimeSettings() {
+    try {
+      const resp = await fetch('/api/runtime-settings', { cache: 'no-store' });
+      if (!resp.ok) throw new Error('HTTP ' + resp.status);
+      runtimeStateData = await resp.json();
+      renderRuntimeSettings();
+    } catch (err) {
+      if (engineStatusMsg) {
+        engineStatusMsg.textContent = t('runtime_load_failed');
+        engineStatusMsg.classList.add('warn');
+      }
+    }
+  }
+
+  function segChooseName(choice) {
+    if (choice.model) return t(choice.model === '640m' ? 'model_640m' : 'model_320n');
+    return t(choice.device === 'gpu' ? 'gpu_accel' : 'cpu_only');
+  }
+
+  async function changeRuntime(choice) {
+    if (runtimeBusy || !runtimeStateData) return;
+    runtimeBusy = true;
+    if (engineStatusMsg) {
+      engineStatusMsg.classList.remove('warn');
+      engineStatusMsg.textContent = t('switching_engine');
+    }
+    renderRuntimeSettings();
+    try {
+      if (!currentKey()) await runServiceCheck(true);
+      const resp = await fetch('/api/runtime-settings', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-API-KEY': currentKey() },
+        body: JSON.stringify(choice),
+      });
+      if (!resp.ok) {
+        let data = null;
+        try { data = await resp.json(); } catch (e) {}
+        const detail = (data && data.detail) || {};
+        const code = detail.code || '';
+        let msg = detail.message || ('HTTP ' + resp.status);
+        if (code === 'gpu_unavailable') msg = t('gpu_unavailable_hint');
+        else if (code === 'model_unavailable') msg = t('model_unavailable_hint');
+        throw new Error(msg);
+      }
+      runtimeStateData = await resp.json();
+      runtimeBusy = false;
+      renderRuntimeSettings();
+      if (engineStatusMsg) {
+        engineStatusMsg.classList.remove('warn');
+        engineStatusMsg.textContent = t('switch_done', { name: segChooseName(choice) });
+      }
+    } catch (err) {
+      runtimeBusy = false;
+      renderRuntimeSettings();
+      if (engineStatusMsg) {
+        engineStatusMsg.textContent = t('switch_failed') + '：' + (err.message || '');
+        engineStatusMsg.classList.add('warn');
+      }
+    }
+  }
+  if (deviceControl) {
+    deviceControl.addEventListener('click', (e) => {
+      const btn = e.target.closest ? e.target.closest('.seg-btn') : null;
+      if (!btn || btn.disabled || runtimeBusy || !runtimeStateData) return;
+      const dev = btn.getAttribute('data-device');
+      if (dev === runtimeStateData.device) return;
+      changeRuntime({ device: dev });
+    });
+  }
+  if (modelControl) {
+    modelControl.addEventListener('click', (e) => {
+      const btn = e.target.closest ? e.target.closest('.seg-btn') : null;
+      if (!btn || btn.disabled || runtimeBusy || !runtimeStateData) return;
+      const model = btn.getAttribute('data-model');
+      if (model === runtimeStateData.model) return;
+      changeRuntime({ model: model });
+    });
+  }
+
+  // ------------------------------------------------------------ 检查更新 / 更新提示窗
+  const autoUpdateSwitch = $('autoUpdateSwitch');
+  const checkUpdateBtn = $('checkUpdateBtn');
+  const updateCheckMsg = $('updateCheckMsg');
+  const updateToast = $('updateToast');
+  const updateVersionText = $('updateVersionText');
+  const updateNotes = $('updateNotes');
+  const updateProgressWrap = $('updateProgressWrap');
+  const updateProgressFill = $('updateProgressFill');
+  const updateProgressText = $('updateProgressText');
+  const updateError = $('updateError');
+  const updateCancelBtn = $('updateCancelBtn');
+  const updateNowBtn = $('updateNowBtn');
+
+  let pendingUpdate = null;
+  let updateBusy = false;
+  let updateClosing = false;
+  let updatePollTimer = null;
+  let updateCheckBusy = false;
+
+  if (autoUpdateSwitch) {
+    let autoOn = true;
+    try { autoOn = localStorage.getItem(AUTO_UPDATE_KEY) !== '0'; } catch (e) {}
+    autoUpdateSwitch.checked = autoOn;
+    autoUpdateSwitch.addEventListener('change', () => {
+      try { localStorage.setItem(AUTO_UPDATE_KEY, autoUpdateSwitch.checked ? '1' : '0'); } catch (e) {}
+    });
+  }
+
+  function setUpdateCheckMessage(text, warn) {
+    if (!updateCheckMsg) return;
+    updateCheckMsg.textContent = text || '';
+    updateCheckMsg.classList.toggle('warn', !!warn);
+  }
+
+  function showUpdateToast(data) {
+    pendingUpdate = data;
+    if (!updateToast) return;
+    if (updateVersionText) updateVersionText.textContent = 'v' + (data.latest || '');
+    if (updateNotes) updateNotes.textContent = data.notes || '';
+    if (updateError) { updateError.classList.add('hidden'); updateError.textContent = ''; }
+    if (updateProgressWrap) updateProgressWrap.classList.add('hidden');
+    if (updateNowBtn) {
+      updateNowBtn.disabled = false;
+      updateNowBtn.textContent = t('update_now');
+    }
+    if (updateCancelBtn) updateCancelBtn.disabled = false;
+    updateToast.classList.remove('hidden');
+  }
+
+  function hideUpdateToast() {
+    if (updatePollTimer) { clearInterval(updatePollTimer); updatePollTimer = null; }
+    if (updateToast) updateToast.classList.add('hidden');
+  }
+
+  async function checkForUpdate(manual) {
+    if (manual) {
+      if (updateCheckBusy) return null;
+      updateCheckBusy = true;
+      if (checkUpdateBtn) { checkUpdateBtn.disabled = true; checkUpdateBtn.textContent = t('checking_update'); }
+      setUpdateCheckMessage(t('checking_update'), false);
+    }
+    try {
+      const resp = await fetch('/api/update/check' + (manual ? '?force=true' : ''), { cache: 'no-store' });
+      let data = null;
+      try { data = await resp.json(); } catch (e) {}
+      if (!resp.ok) {
+        const detail = data && data.detail;
+        throw new Error((detail && detail.message) || ('HTTP ' + resp.status));
+      }
+      if (data && data.current && currentVersionText) currentVersionText.textContent = 'v' + data.current;
+      if (data && data.has_update && data.asset && data.asset.name) {
+        showUpdateToast(data);
+        if (manual) setUpdateCheckMessage(t('update_found_msg', { version: data.latest }), false);
+      } else if (data && data.has_update) {
+        if (manual) setUpdateCheckMessage(t('update_no_asset'), true);
+      } else if (manual) {
+        setUpdateCheckMessage(t('up_to_date'), false);
+      }
+      return data;
+    } catch (err) {
+      if (manual) {
+        setUpdateCheckMessage(t('update_check_failed') + '：' + (err.message || ''), true);
+      }
+      return null;
+    } finally {
+      if (manual) {
+        updateCheckBusy = false;
+        if (checkUpdateBtn) { checkUpdateBtn.disabled = false; checkUpdateBtn.textContent = t('check_update'); }
+      }
+    }
+  }
+
+  async function beginUpdate() {
+    if (updateBusy || !pendingUpdate) return;
+    updateBusy = true;
+    if (updateError) { updateError.classList.add('hidden'); updateError.textContent = ''; }
+    if (updateCancelBtn) updateCancelBtn.disabled = true;
+    if (updateNowBtn) {
+      updateNowBtn.disabled = true;
+      updateNowBtn.textContent = t('update_downloading');
+    }
+    if (updateProgressWrap) updateProgressWrap.classList.remove('hidden');
+    if (updateProgressFill) updateProgressFill.style.width = '0%';
+    if (updateProgressText) updateProgressText.textContent = '0%';
+    try {
+      if (!currentKey()) await runServiceCheck(true);
+      if (!currentKey()) throw new Error(t('need_key'));
+      const resp = await fetch('/api/update/install', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-API-KEY': currentKey() },
+        body: JSON.stringify({ version: pendingUpdate.latest }),
+      });
+      let data = null;
+      try { data = await resp.json(); } catch (e) {}
+      if (!resp.ok) {
+        const detail = data && data.detail;
+        throw new Error((detail && detail.message) || ('HTTP ' + resp.status));
+      }
+      startUpdatePolling();
+    } catch (err) {
+      updateFailed(err.message || '');
+    }
+  }
+
+  function updateFailed(message) {
+    updateBusy = false;
+    if (updatePollTimer) { clearInterval(updatePollTimer); updatePollTimer = null; }
+    if (updateError) {
+      updateError.textContent = t('update_failed') + (message ? '：' + message : '');
+      updateError.classList.remove('hidden');
+    }
+    if (updateNowBtn) {
+      updateNowBtn.disabled = false;
+      updateNowBtn.textContent = t('update_now');
+    }
+    if (updateCancelBtn) updateCancelBtn.disabled = false;
+    if (updateProgressWrap) updateProgressWrap.classList.add('hidden');
+  }
+
+  function startUpdatePolling() {
+    if (updatePollTimer) clearInterval(updatePollTimer);
+    const tick = async () => {
+      try {
+        const resp = await fetch('/api/update/status', { cache: 'no-store' });
+        if (!resp.ok) return;
+        const st = await resp.json();
+        if (!st || !st.state) return;
+        if (st.state === 'downloading') {
+          const total = Number(st.total) || 0;
+          const got = Number(st.received) || 0;
+          let pct = Number(st.progress) || 0;
+          if (total > 0) pct = Math.max(0, Math.min(100, Math.round(got * 100 / total)));
+          if (updateProgressFill) updateProgressFill.style.width = Math.max(2, pct) + '%';
+          if (updateProgressText) {
+            updateProgressText.textContent = total > 0
+              ? pct + '% · ' + (got / 1048576).toFixed(1) + ' / ' + (total / 1048576).toFixed(1) + ' MB'
+              : (got / 1048576).toFixed(1) + ' MB';
+          }
+        } else if (st.state === 'launching' || st.state === 'restarting') {
+          if (updateProgressFill) updateProgressFill.style.width = '100%';
+          if (updateProgressText) updateProgressText.textContent = t('update_restarting');
+          if (updateNowBtn) updateNowBtn.textContent = t('update_restarting_btn');
+          if (st.state === 'restarting' && !updateClosing) {
+            updateClosing = true;
+            const b = BRIDGE();
+            if (b && b.close_window) {
+              try { b.close_window(); } catch (e) {}
+            }
+          }
+        } else if (st.state === 'error') {
+          updateFailed(st.message || '');
+        }
+      } catch (err) { /* 瞬时网络抖动，继续下一轮 */ }
+    };
+    updatePollTimer = setInterval(tick, 450);
+    tick();
+  }
+
+  if (checkUpdateBtn) checkUpdateBtn.addEventListener('click', () => checkForUpdate(true));
+  if (updateCancelBtn) {
+    updateCancelBtn.addEventListener('click', () => {
+      if (updateBusy) return;
+      pendingUpdate = null;
+      hideUpdateToast();
+    });
+  }
+  if (updateNowBtn) updateNowBtn.addEventListener('click', beginUpdate);
+
+  document.addEventListener('i18n:changed', () => {
+    renderServiceUI();
+    if (runtimeStateData) renderRuntimeSettings();
+    if (pendingUpdate && updateNowBtn && !updateBusy) updateNowBtn.textContent = t('update_now');
+    if (pendingUpdate && !updateBusy && updateCheckMsg && updateCheckMsg.textContent) {
+      // 手动检查结果文案随语言刷新
+      if (updateCheckMsg.classList.contains('warn')) setUpdateCheckMessage('', false);
+    }
+  });
+
+  // ------------------------------------------------------------ 自制窗口标题栏（拖动 / 缩放 / 按钮）
+  const windowTitlebar = $('windowTitlebar');
+  function initWindowChrome() {
+    if (!windowTitlebar) return;
+    const rootEl = document.documentElement;
+    const getBridge = () => BRIDGE();
+    const MIN_W = 960;
+    const MIN_H = 640;
+
+    async function refreshWindowState() {
+      const b = getBridge();
+      if (!b || !b.get_window_state) return;
+      try {
+        const st = await b.get_window_state();
+        rootEl.classList.toggle('maximized', !!(st && st.maximized));
+      } catch (e) {}
+    }
+
+    window.addEventListener('pywebviewready', () => {
+      refreshWindowState();
+      const b = getBridge();
+      if (b && b.set_window_theme) {
+        try { b.set_window_theme(currentTheme === 'dark'); } catch (e) {}
+      }
+    });
+    window.addEventListener('resize', () => {
+      if (window.__winResizeTimer) clearTimeout(window.__winResizeTimer);
+      window.__winResizeTimer = setTimeout(refreshWindowState, 140);
+    });
+
+    const minBtn = $('winMinBtn');
+    const maxBtn = $('winMaxBtn');
+    const closeBtn = $('winCloseBtn');
+    if (minBtn) minBtn.addEventListener('click', () => {
+      const b = getBridge();
+      if (b && b.minimize_window) { try { b.minimize_window(); } catch (e) {} }
+    });
+    if (maxBtn) maxBtn.addEventListener('click', async () => {
+      const b = getBridge();
+      if (!b || !b.toggle_maximize_window) return;
+      try {
+        const st = await b.toggle_maximize_window();
+        rootEl.classList.toggle('maximized', !!(st && st.maximized));
+      } catch (e) {}
+    });
+    if (closeBtn) closeBtn.addEventListener('click', () => {
+      const b = getBridge();
+      if (b && b.close_window) { try { b.close_window(); } catch (e) {} }
+    });
+
+    // 拖动标题栏
+    const dragEl = $('titleDragRegion');
+    if (dragEl) {
+      let drag = null;
+      let raf = null;
+      const sendMove = (x, y) => {
+        const b = getBridge();
+        if (!b) return;
+        if (window.pywebview && window.pywebview._jsApiCallback) {
+          try {
+            window.pywebview._jsApiCallback('pywebviewMoveWindow', [x, y], 'move');
+            return;
+          } catch (e) {}
+        }
+        if (b.move_window) { try { b.move_window(x, y); } catch (e) {} }
+      };
+      dragEl.addEventListener('dblclick', (e) => {
+        if (e.target.closest && e.target.closest('.wt-btn')) return;
+        if (maxBtn) maxBtn.click();
+      });
+      dragEl.addEventListener('pointerdown', (e) => {
+        if (e.button !== 0) return;
+        if (e.target.closest && e.target.closest('.wt-btn')) return;
+        const b = getBridge();
+        if (!b || !b.get_window_state) return;
+        e.preventDefault();
+        try { dragEl.setPointerCapture(e.pointerId); } catch (err) {}
+        if (rootEl.classList.contains('maximized')) {
+          // 最大化时拖动：先还原窗口，再以鼠标在标题栏中的横向比例定位并继续拖动
+          drag = {
+            pending: true,
+            ratioX: e.clientX / Math.max(1, window.innerWidth),
+            topOffset: e.clientY,
+            last: e,
+          };
+          b.restore_window().then((st) => {
+            if (!drag || !st) return;
+            const le = drag.last || e;
+            const nx = Math.round(le.screenX - drag.ratioX * st.width);
+            const ny = Math.round(le.screenY - drag.topOffset);
+            drag.pending = false;
+            drag.offX = le.screenX - nx;
+            drag.offY = le.screenY - ny;
+            rootEl.classList.remove('maximized');
+            sendMove(nx, ny);
+          }).catch(() => { drag = null; });
+        } else {
+          drag = { offX: e.screenX - e.clientX, offY: e.screenY - e.clientY, last: e };
+        }
+      });
+      dragEl.addEventListener('pointermove', (e) => {
+        if (!drag) return;
+        drag.last = e;
+        if (drag.pending) return;
+        if (raf) return;
+        raf = requestAnimationFrame(() => {
+          raf = null;
+          if (!drag || drag.pending) return;
+          const le = drag.last;
+          sendMove(Math.round(le.screenX - drag.offX), Math.round(le.screenY - drag.offY));
+        });
+      });
+      const endDrag = (e) => {
+        if (!drag) return;
+        drag = null;
+        try { dragEl.releasePointerCapture(e.pointerId); } catch (err) {}
+        setTimeout(refreshWindowState, 120);
+      };
+      dragEl.addEventListener('pointerup', endDrag);
+      dragEl.addEventListener('pointercancel', endDrag);
+    }
+
+    // 四边 / 四角拖拽缩放
+    Array.prototype.forEach.call(document.querySelectorAll('.win-resize'), (handle) => {
+      let rz = null;
+      let raf = null;
+      handle.addEventListener('pointerdown', async (e) => {
+        if (e.button !== 0) return;
+        const b = getBridge();
+        if (!b || !b.get_window_state) return;
+        let st = null;
+        try { st = await b.get_window_state(); } catch (err) { return; }
+        if (!st || st.maximized) return;
+        e.preventDefault();
+        try { handle.setPointerCapture(e.pointerId); } catch (err) {}
+        rz = {
+          edge: handle.getAttribute('data-edge') || '',
+          startX: e.screenX,
+          startY: e.screenY,
+          startW: st.width,
+          startH: st.height,
+          last: e,
+        };
+      });
+      handle.addEventListener('pointermove', (e) => {
+        if (!rz) return;
+        rz.last = e;
+        if (raf) return;
+        raf = requestAnimationFrame(() => {
+          raf = null;
+          if (!rz) return;
+          const b = getBridge();
+          if (!b || !b.resize_window) return;
+          const dx = rz.last.screenX - rz.startX;
+          const dy = rz.last.screenY - rz.startY;
+          let w = rz.startW;
+          let h = rz.startH;
+          let fromLeft = false;
+          let fromTop = false;
+          if (rz.edge.indexOf('e') >= 0) w = Math.max(MIN_W, rz.startW + dx);
+          if (rz.edge.indexOf('w') >= 0) { w = Math.max(MIN_W, rz.startW - dx); fromLeft = true; }
+          if (rz.edge.indexOf('s') >= 0) h = Math.max(MIN_H, rz.startH + dy);
+          if (rz.edge.indexOf('n') >= 0) { h = Math.max(MIN_H, rz.startH - dy); fromTop = true; }
+          try { b.resize_window(Math.round(w), Math.round(h), fromLeft, fromTop); } catch (err) {}
+        });
+      });
+      const endResize = (e) => {
+        if (!rz) return;
+        rz = null;
+        try { handle.releasePointerCapture(e.pointerId); } catch (err) {}
+      };
+      handle.addEventListener('pointerup', endResize);
+      handle.addEventListener('pointercancel', endResize);
+    });
+
+    refreshWindowState();
+  }
+  initWindowChrome();
+
+  // 页面就绪后读取一次运行时设置（版本号 / 可用选项），并做首次自动检查更新
+  refreshRuntimeSettings();
+  window.addEventListener('load', () => {
+    setTimeout(() => {
+      if (autoUpdateSwitch && autoUpdateSwitch.checked) checkForUpdate(false);
+    }, 1400);
+  });
+
   document.documentElement.dataset.appReady = 'true';
 })();

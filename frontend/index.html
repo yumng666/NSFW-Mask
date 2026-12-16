@@ -7,34 +7,58 @@
 <title>NSFW Mask</title>
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
   <link rel="alternate icon" href="/favicon.ico" sizes="any">
+<script src="/js/theme-init.js"></script>
 <link rel="stylesheet" href="/css/style.css">
 </head>
 <body>
-  <header class="topbar">
+<!-- 无边框窗口：四边/四角拖拽缩放热区（app.js 绑定） -->
+<div class="win-resize" data-edge="n" aria-hidden="true"></div>
+<div class="win-resize" data-edge="s" aria-hidden="true"></div>
+<div class="win-resize" data-edge="e" aria-hidden="true"></div>
+<div class="win-resize" data-edge="w" aria-hidden="true"></div>
+<div class="win-resize" data-edge="ne" aria-hidden="true"></div>
+<div class="win-resize" data-edge="nw" aria-hidden="true"></div>
+<div class="win-resize" data-edge="se" aria-hidden="true"></div>
+<div class="win-resize" data-edge="sw" aria-hidden="true"></div>
+
+<!-- 自制窗口标题栏（替代系统原生顶部栏） -->
+<div class="window-titlebar" id="windowTitlebar">
+  <div class="wt-drag" id="titleDragRegion" title="">
+    <img class="wt-icon" src="/favicon.svg" alt="">
+    <span class="wt-title">NSFW Mask</span>
+  </div>
+  <div class="wt-controls">
+    <button id="winMinBtn" class="wt-btn" type="button" aria-label="最小化" data-i18n-aria="win_minimize">
+      <svg viewBox="0 0 12 12" aria-hidden="true"><path d="M1 6h10" fill="none" stroke="currentColor" stroke-width="1.1"/></svg>
+    </button>
+    <button id="winMaxBtn" class="wt-btn" type="button" aria-label="最大化" data-i18n-aria="win_maximize">
+      <svg class="wt-max-icon" viewBox="0 0 12 12" aria-hidden="true"><rect x="1.5" y="1.5" width="9" height="9" rx="0.8" fill="none" stroke="currentColor" stroke-width="1.1"/></svg>
+      <svg class="wt-restore-icon" viewBox="0 0 12 12" aria-hidden="true"><rect x="1.5" y="3.6" width="7" height="7" rx="0.8" fill="none" stroke="currentColor" stroke-width="1.1"/><path d="M4 3.4V2.3c0-.5.4-.8.8-.8h4.9c.5 0 .8.4.8.8v4.9c0 .5-.4.8-.8.8h-1" fill="none" stroke="currentColor" stroke-width="1.1"/></svg>
+    </button>
+    <button id="winCloseBtn" class="wt-btn wt-close" type="button" aria-label="关闭" data-i18n-aria="win_close">
+      <svg viewBox="0 0 12 12" aria-hidden="true"><path d="M2 2l8 8M10 2l-8 8" fill="none" stroke="currentColor" stroke-width="1.15" stroke-linecap="round"/></svg>
+    </button>
+  </div>
+</div>
+
+<header class="topbar">
   <div class="brand">
     <img class="logo" src="/favicon.svg" alt="">
     <div>
       <h1>NSFW Mask <span class="brand-by">by yumng</span></h1>
     </div>
   </div>
-  <div class="disclaimer" data-i18n="disclaimer">⚠️ 免责声明：本工具仅辅助打码，无法保证完全精准，遮挡效果需自行判断与复核；因使用本工具所遇到的任何审核问题，开发者概不负责。</div>
-  <div class="keybox">
-    <label for="langSelect" data-i18n="lang_label">语言</label>
-    <select id="langSelect" class="lang-select" aria-label="Language">
-      <option value="zh">中文</option>
-      <option value="en">English</option>
-      <option value="ja">日本語</option>
-    </select>
-    <label for="apiKeyInput" class="key-only">API Key</label>
-    <input id="apiKeyInput" type="password" autocomplete="off" spellcheck="false" class="key-only"
-           data-i18n-placeholder="key_placeholder" placeholder="粘贴 data/api_key 中的内容">
-    <label class="remember key-only" data-i18n-title="remember_title" title="勾选后密钥会保存在本机浏览器里，下次自动填好">
-      <input type="checkbox" id="rememberKey">
-      <span data-i18n="remember">记住</span>
-    </label>
-    <button id="keyFillBtn" type="button" class="ghost-btn key-only" data-i18n-title="key_fill_title" data-i18n="key_fill" title="从 data/api_key 读出密钥自动填入">一键填写</button>
-    <button id="keySaveBtn" type="button" class="ghost-btn key-only" data-i18n="save">保存</button>
+  <div class="top-actions">
+    <button id="githubBtn" class="icon-btn has-tip" type="button" aria-label="跳转到项目地址"
+            data-i18n-aria="github_tip" data-i18n-tooltip="github_tip" data-tooltip="跳转到项目地址">
+      <svg viewBox="0 0 24 24" aria-hidden="true" fill="currentColor"><path d="M12 .5a11.5 11.5 0 0 0-3.64 22.41c.58.1.79-.25.79-.56v-2.17c-3.2.7-3.88-1.36-3.88-1.36-.52-1.33-1.28-1.69-1.28-1.69-1.05-.71.08-.7.08-.7 1.16.08 1.77 1.19 1.77 1.19 1.03 1.77 2.7 1.26 3.36.96.1-.75.4-1.26.73-1.55-2.55-.29-5.24-1.28-5.24-5.68 0-1.26.45-2.29 1.19-3.09-.12-.29-.52-1.46.11-3.05 0 0 .97-.31 3.18 1.18a11.1 11.1 0 0 1 5.79 0c2.2-1.49 3.17-1.18 3.17-1.18.63 1.59.23 2.76.12 3.05.74.8 1.18 1.83 1.18 3.09 0 4.41-2.69 5.38-5.25 5.67.41.36.78 1.06.78 2.14v3.17c0 .31.2.67.8.55A11.5 11.5 0 0 0 12 .5Z"/></svg>
+    </button>
+    <button id="settingsBtn" class="icon-btn has-tip" type="button" aria-label="设置"
+            data-i18n-aria="settings_title" data-i18n-tooltip="settings_title" data-tooltip="设置">
+      <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3.1"/><path d="M19.4 15a1.7 1.7 0 0 0 .34 1.87l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.7 1.7 0 0 0-1.87-.34 1.7 1.7 0 0 0-1.03 1.56V21a2 2 0 1 1-4 0v-.09A1.7 1.7 0 0 0 9 19.36a1.7 1.7 0 0 0-1.87.34l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.7 1.7 0 0 0 4.64 15a1.7 1.7 0 0 0-1.56-1.03H3a2 2 0 1 1 0-4h.09A1.7 1.7 0 0 0 4.64 9a1.7 1.7 0 0 0-.34-1.87l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.7 1.7 0 0 0 9 4.64a1.7 1.7 0 0 0 1.03-1.56V3a2 2 0 1 1 4 0v.09A1.7 1.7 0 0 0 15 4.64a1.7 1.7 0 0 0 1.87-.34l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.7 1.7 0 0 0 19.36 9c.15.6.68 1.03 1.3 1.03H21a2 2 0 1 1 0 4h-.09a1.7 1.7 0 0 0-1.51 1Z"/></svg>
+    </button>
   </div>
+  <div class="disclaimer" data-i18n="disclaimer">⚠️ 免责声明：本工具仅辅助打码，无法保证完全精准，遮挡效果需自行判断与复核；因使用本工具所遇到的任何审核问题，开发者概不负责。</div>
 </header>
 
 <main class="layout">
@@ -75,8 +99,8 @@
       <select id="sensitivity">
         <option value="max" selected data-i18n="sens_max">最高召回 · 模型看到的都遮（推荐）</option>
         <option value="aggressive" data-i18n="sens_aggressive">高召回</option>
-        <option value="balanced" data-i18n="sens_balanced">标准 · 门槛 0.30，难姿势容易漏</option>
-        <option value="strict" data-i18n="sens_strict">严格 · 少误杀，可能漏</option>
+        <option value="balanced" data-i18n="sens_balanced">标准</option>
+        <option value="strict" data-i18n="sens_strict">严格</option>
       </select>
     </div>
 
@@ -219,6 +243,128 @@
 
   </div>
 </main>
+
+<!-- 设置弹窗 -->
+<div id="settingsOverlay" class="modal-overlay hidden" role="presentation">
+  <div class="settings-dialog" role="dialog" aria-modal="true" aria-labelledby="settingsTitle">
+    <div class="settings-head">
+      <div class="settings-title-wrap">
+        <span class="mosaic-mark" aria-hidden="true"></span>
+        <h2 id="settingsTitle" data-i18n="settings_title">设置</h2>
+      </div>
+      <button id="settingsCloseBtn" class="icon-btn settings-close" type="button" aria-label="关闭" data-i18n-aria="close_btn">
+        <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 3l10 10M13 3 3 13" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>
+      </button>
+    </div>
+    <div class="settings-body">
+      <section class="settings-section">
+        <h3 class="settings-section-title" data-i18n="settings_appearance">外观</h3>
+        <div class="setting-row">
+          <div class="setting-info">
+            <span class="setting-label" data-i18n="dark_mode">深色模式</span>
+            <span class="setting-desc" data-i18n="dark_mode_desc">关闭后使用浅色界面</span>
+          </div>
+          <label class="switch"><input type="checkbox" id="darkModeSwitch" aria-label="深色模式"><span class="switch-track" aria-hidden="true"></span></label>
+        </div>
+        <div class="setting-row">
+          <div class="setting-info">
+            <span class="setting-label" data-i18n="lang_label">语言</span>
+          </div>
+          <div class="setting-control setting-select">
+            <select id="langSelect" class="lang-select" aria-label="Language">
+              <option value="zh">中文</option>
+              <option value="en">English</option>
+              <option value="ja">日本語</option>
+            </select>
+          </div>
+        </div>
+      </section>
+
+      <section class="settings-section">
+        <h3 class="settings-section-title" data-i18n="settings_update">更新</h3>
+        <div class="setting-row">
+          <div class="setting-info">
+            <span class="setting-label" data-i18n="auto_check_update">自动检查新版本</span>
+            <span class="setting-desc" data-i18n="auto_check_update_desc">启动时检查是否有新版本</span>
+          </div>
+          <label class="switch"><input type="checkbox" id="autoUpdateSwitch" aria-label="自动检查新版本"><span class="switch-track" aria-hidden="true"></span></label>
+        </div>
+        <div class="setting-row">
+          <div class="setting-info">
+            <span class="setting-label" data-i18n="current_version">当前版本</span>
+            <span class="setting-desc mono" id="currentVersionText">v2.2.4</span>
+          </div>
+          <button id="checkUpdateBtn" class="ghost-btn small" type="button" data-i18n="check_update">检查更新</button>
+        </div>
+        <p id="updateCheckMsg" class="settings-status" aria-live="polite"></p>
+      </section>
+
+      <section class="settings-section">
+        <h3 class="settings-section-title" data-i18n="settings_service">服务</h3>
+        <div class="service-row">
+          <div class="service-info">
+            <div class="service-state"><span class="service-dot" id="serviceDot"></span><span id="serviceStateText" data-i18n="service_unchecked">未检查</span></div>
+            <p id="serviceDesc" class="setting-desc" data-i18n="service_desc_idle">点击「检查连接」识别本机授权 API 并保存</p>
+          </div>
+          <button id="checkServiceBtn" class="ghost-btn small" type="button" data-i18n="check_connect">检查连接</button>
+        </div>
+      </section>
+
+      <section class="settings-section">
+        <h3 class="settings-section-title" data-i18n="settings_inference">推理</h3>
+        <div class="setting-row">
+          <span class="setting-label" data-i18n="gpu_mode">显卡模式</span>
+          <div class="seg-control" id="deviceControl" role="group" aria-label="显卡模式">
+            <button class="seg-btn" type="button" data-device="gpu" aria-pressed="false"><span data-i18n="gpu_accel">NVIDIA GPU 加速</span></button>
+            <button class="seg-btn" type="button" data-device="cpu" aria-pressed="false"><span data-i18n="cpu_only">仅 CPU</span></button>
+          </div>
+        </div>
+        <p class="setting-desc seg-note" id="gpuHint"></p>
+        <div class="setting-row">
+          <span class="setting-label" data-i18n="detector_model">检测模型</span>
+          <div class="seg-control" id="modelControl" role="group" aria-label="检测模型">
+            <button class="seg-btn" type="button" data-model="320n" aria-pressed="false"><span data-i18n="model_320n">320n 轻量版</span></button>
+            <button class="seg-btn" type="button" data-model="640m" aria-pressed="false"><span data-i18n="model_640m">640m 增强版</span></button>
+          </div>
+        </div>
+        <p class="setting-desc seg-note" id="modelHint"></p>
+        <p id="engineStatusMsg" class="settings-status" aria-live="polite"></p>
+      </section>
+
+      <!-- 保留旧密钥控件（隐藏），避免既有 JS 引用中断 -->
+      <div class="keybox legacy-key hidden" aria-hidden="true">
+        <label for="apiKeyInput" class="key-only">API Key</label>
+        <input id="apiKeyInput" type="password" autocomplete="off" spellcheck="false" class="key-only"
+               data-i18n-placeholder="key_placeholder" placeholder="粘贴 data/api_key 中的内容">
+        <label class="remember key-only" data-i18n-title="remember_title" title="勾选后密钥会保存在本机浏览器里，下次自动填好">
+          <input type="checkbox" id="rememberKey">
+          <span data-i18n="remember">记住</span>
+        </label>
+        <button id="keyFillBtn" type="button" class="ghost-btn key-only" data-i18n-title="key_fill_title" data-i18n="key_fill" title="从 data/api_key 读出密钥自动填入">一键填写</button>
+        <button id="keySaveBtn" type="button" class="ghost-btn key-only" data-i18n="save">保存</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- 右下角更新提示窗 -->
+<div id="updateToast" class="update-toast hidden" role="dialog" aria-live="polite" aria-labelledby="updateToastTitle">
+  <div class="update-toast-head">
+    <span class="update-badge" aria-hidden="true"></span>
+    <h3 id="updateToastTitle" data-i18n="update_found">发现新版本</h3>
+    <span id="updateVersionText" class="update-version"></span>
+  </div>
+  <p id="updateNotes" class="update-notes"></p>
+  <div id="updateProgressWrap" class="update-progress hidden">
+    <div class="update-progress-track"><span id="updateProgressFill" class="update-progress-fill"></span></div>
+    <span id="updateProgressText" class="update-progress-text"></span>
+  </div>
+  <p id="updateError" class="update-error hidden" role="alert"></p>
+  <div class="update-actions">
+    <button id="updateCancelBtn" class="ghost-btn small update-cancel" type="button" data-i18n="update_cancel">取消</button>
+    <button id="updateNowBtn" class="primary-btn small update-now" type="button" data-i18n="update_now">更新</button>
+  </div>
+</div>
 
 <script src="/js/i18n.js"></script>
 <script src="/js/app.js"></script>

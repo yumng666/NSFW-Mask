@@ -19,18 +19,17 @@ import socket
 import sys
 import threading
 import time
+import webbrowser
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
 os.chdir(ROOT)
 sys.path.insert(0, ROOT)
 
+# 无边框窗口使用自实现的“最大化到工作区”（避免 WinForms 无边框最大化盖住任务栏）
+_CUSTOM_MAXIMIZED = False
+
 # 系统代理可能拦截 127.0.0.1 导致窗口白屏 —— WebView2 强制直连本地服务
 os.environ.setdefault("WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS", "--no-proxy-server")
-
-# 检测模型自适应：存在 640m.onnx（按 640 训练）时自动用 640 分辨率推理，
-# 没有则保持默认 320（此时 640 输入会让 320n 漏检特写，绝不能盲设）。
-if os.path.exists(os.path.join(ROOT, "models", "640m.onnx")):
-    os.environ.setdefault("NSFW_DETECTOR_RESOLUTION", "640")
 
 # 男性检出增强：候选下限与男性门槛降到检测下限，救回极低分检出。
 # 代价是误检增多 —— 界面灵敏度档位与手动涂抹可补救；已用
@@ -165,10 +164,21 @@ _single_instance()
 
 LOADING_HTML = """<!DOCTYPE html>
 <html><head><meta charset="utf-8"><style>
-  body { margin:0; height:100vh; display:flex; flex-direction:column;
-         align-items:center; justify-content:center; gap:16px;
+  html, body { margin:0; padding:0; height:100%; overflow:hidden; }
+  body { display:flex; flex-direction:column;
          background:#0a0f1a; color:#e9effa;
          font-family:"Segoe UI", "Microsoft YaHei", system-ui, sans-serif; }
+  .winbar { height:34px; flex:none; display:flex; align-items:stretch;
+            background:#0b1220; border-bottom:1px solid #1f2c44; user-select:none; }
+  .wdrag { flex:1; display:flex; align-items:center; padding:0 12px;
+           font-size:12px; font-weight:600; letter-spacing:.02em; color:#93a4bf; }
+  .wbtns { display:flex; }
+  .wbtns button { width:44px; height:100%; border:0; background:transparent;
+                  color:#93a4bf; font-size:12px; cursor:pointer; }
+  .wbtns button:hover { background:#182338; color:#e9effa; }
+  .wbtns button.wclose:hover { background:#e5484d; color:#fff; }
+  .load-body { flex:1; display:flex; flex-direction:column;
+               align-items:center; justify-content:center; gap:16px; }
   .logo { display:grid; grid-template-columns:repeat(3, 12px); gap:3px; }
   .logo i { width:12px; height:12px; border-radius:3px; animation:pulse 1.4s infinite; }
   .logo i:nth-child(1){ background:#38bdf8; animation-delay:0s }
@@ -187,12 +197,49 @@ LOADING_HTML = """<!DOCTYPE html>
   p { color:#93a4bf; font-size:12px; margin:0; }
   @media (prefers-color-scheme: light) {
     body { background:#eef3fa; color:#152238; }
-    h1 span, p { color:#546a8c; }
+    .winbar { background:#f4f8fd; border-bottom-color:#dbe5f1; }
+    .wdrag, .wbtns button, h1 span, p { color:#546a8c; }
+    .wbtns button:hover { background:#e9f0f9; color:#152238; }
   }
 </style></head><body>
-  <div class="logo"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
-  <h1>NSFW Mask<span>by yumng</span></h1>
-  <p>正在启动，首次运行约需 1 分钟，请稍候…</p>
+  <div class="winbar">
+    <div class="wdrag" id="wdrag">NSFW Mask</div>
+    <div class="wbtns">
+      <button type="button" onclick="winMin()" aria-label="minimize">&#8211;</button>
+      <button type="button" onclick="winMax()" aria-label="maximize">&#9633;</button>
+      <button type="button" class="wclose" onclick="winClose()" aria-label="close">&#10005;</button>
+    </div>
+  </div>
+  <div class="load-body">
+    <div class="logo"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+    <h1>NSFW Mask<span>by yumng</span></h1>
+    <p>正在启动，首次运行约需 1 分钟，请稍候…</p>
+  </div>
+<script>
+  function _api(){ return window.pywebview && window.pywebview.api; }
+  function winMin(){ var a=_api(); if(a && a.minimize_window) a.minimize_window(); }
+  function winMax(){ var a=_api(); if(a && a.toggle_maximize_window) a.toggle_maximize_window(); }
+  function winClose(){ var a=_api(); if(a && a.close_window) a.close_window(); }
+  (function(){
+    var d=document.getElementById('wdrag'), drag=null;
+    d.addEventListener('pointerdown', function(e){
+      if(e.button!==0) return;
+      d.setPointerCapture(e.pointerId);
+      drag={offX:e.screenX-e.clientX, offY:e.screenY-e.clientY};
+      e.preventDefault();
+    });
+    window.addEventListener('pointermove', function(e){
+      if(!drag) return;
+      var x=e.screenX-drag.offX, y=e.screenY-drag.offY;
+      if(window.pywebview && window.pywebview._jsApiCallback){
+        window.pywebview._jsApiCallback('pywebviewMoveWindow', [x,y], 'move');
+      } else { var a=_api(); if(a && a.move_window) a.move_window(x,y); }
+    });
+    window.addEventListener('pointerup', function(){ drag=null; });
+    window.addEventListener('pointercancel', function(){ drag=null; });
+    d.addEventListener('dblclick', winMax);
+  })();
+</script>
 </body></html>"""
 
 
@@ -287,6 +334,16 @@ def _load_window_pos() -> tuple[int, int] | None:
 
 def _save_window_pos(window) -> None:
     """窗口关闭前记录位置（data/window_state.json，安装更新时该目录保留）。"""
+    try:
+        if _CUSTOM_MAXIMIZED:
+            return              # 自实现最大化状态下不覆盖上次的正常位置
+        hwnd = _main_hwnd()
+        if hwnd:
+            u32 = ctypes.windll.user32
+            if u32.IsZoomed(hwnd) or u32.IsIconic(hwnd):
+                return          # 最大化/最小化状态下不覆盖上次的正常位置
+    except Exception:
+        pass
     try:
         pos = (int(window.x), int(window.y))
     except Exception:
@@ -385,24 +442,252 @@ def _dress_titlebar(delay: float = 0.4) -> None:
     threading.Thread(target=run, daemon=True).start()
 
 
+def _main_hwnd() -> int:
+    """当前主窗口句柄（标题固定为 NSFW Mask，单实例保证唯一）。"""
+    try:
+        return int(ctypes.windll.user32.FindWindowW(None, "NSFW Mask"))
+    except Exception:
+        return 0
+
+
+class ShellBridge:
+    """暴露给前端 window.pywebview.api 的桌面壳桥：窗口控制 / 外链 / 主题底色。
+
+    前后端同一进程，方法在 pywebview 的 js_api 线程执行；涉及 WinForms 的
+    调用都经由 pywebview 自身的 Window 方法封送到 UI 线程。
+    """
+
+    def __init__(self) -> None:
+        self.window = None
+        self._maximized = False
+        self._normal_rect: tuple[int, int, int, int] | None = None
+
+    @staticmethod
+    def _get_rect(hwnd: int):
+        u32 = ctypes.windll.user32
+
+        class RECT(ctypes.Structure):
+            _fields_ = [("left", ctypes.c_long), ("top", ctypes.c_long),
+                        ("right", ctypes.c_long), ("bottom", ctypes.c_long)]
+
+        r = RECT()
+        if not u32.GetWindowRect(hwnd, ctypes.byref(r)):
+            return None
+        return int(r.left), int(r.top), int(r.right - r.left), int(r.bottom - r.top)
+
+    @staticmethod
+    def _work_area(hwnd: int):
+        """当前显示器的工作区（物理像素，排除任务栏）。"""
+        u32 = ctypes.windll.user32
+
+        class RECT(ctypes.Structure):
+            _fields_ = [("left", ctypes.c_long), ("top", ctypes.c_long),
+                        ("right", ctypes.c_long), ("bottom", ctypes.c_long)]
+
+        class MONITORINFO(ctypes.Structure):
+            _fields_ = [("cbSize", ctypes.c_ulong), ("rcMonitor", RECT),
+                        ("rcWork", RECT), ("dwFlags", ctypes.c_ulong)]
+
+        hmon = u32.MonitorFromWindow(hwnd, 2)  # MONITOR_DEFAULTTONEAREST
+        if not hmon:
+            return None
+        mi = MONITORINFO()
+        mi.cbSize = ctypes.sizeof(MONITORINFO)
+        if not u32.GetMonitorInfoW(hmon, ctypes.byref(mi)):
+            return None
+        w = mi.rcWork
+        return int(w.left), int(w.top), int(w.right - w.left), int(w.bottom - w.top)
+
+    @staticmethod
+    def _set_window_rect(hwnd: int, left: int, top: int, width: int, height: int) -> None:
+        ctypes.windll.user32.SetWindowPos(
+            hwnd, 0, int(left), int(top), int(width), int(height),
+            0x0004 | 0x0010,  # SWP_NOZORDER | SWP_NOACTIVATE
+        )
+
+    def _win(self):
+        if self.window is not None:
+            return self.window
+        try:
+            import webview
+
+            return webview.windows[0] if webview.windows else None
+        except Exception:
+            return None
+
+    def get_window_state(self):
+        w = self._win()
+        state = {"maximized": False, "x": 0, "y": 0, "width": 0, "height": 0}
+        if w is None:
+            return state
+        state["maximized"] = bool(self._maximized)
+        try:
+            hwnd = _main_hwnd()
+            if hwnd and ctypes.windll.user32.IsZoomed(hwnd):
+                state["maximized"] = True
+        except Exception:
+            pass
+        try:
+            state["x"] = int(w.x)
+            state["y"] = int(w.y)
+            state["width"] = int(w.width)
+            state["height"] = int(w.height)
+        except Exception:
+            pass
+        return state
+
+    def minimize_window(self):
+        w = self._win()
+        if w is None:
+            return False
+        try:
+            w.minimize()
+            return True
+        except Exception:
+            return False
+
+    def toggle_maximize_window(self):
+        global _CUSTOM_MAXIMIZED
+        if self._maximized:
+            return self.restore_window()
+        w = self._win()
+        hwnd = _main_hwnd()
+        if w is None or not hwnd:
+            return self.get_window_state()
+        try:
+            rect = self._get_rect(hwnd)
+            work = self._work_area(hwnd)
+            if rect and work:
+                self._normal_rect = rect
+                self._set_window_rect(hwnd, work[0], work[1], work[2], work[3])
+                self._maximized = True
+                _CUSTOM_MAXIMIZED = True
+                time.sleep(0.08)
+        except Exception:
+            pass
+        return self.get_window_state()
+
+    def restore_window(self):
+        global _CUSTOM_MAXIMIZED
+        hwnd = _main_hwnd()
+        w = self._win()
+        if w is None or not hwnd:
+            return self.get_window_state()
+        try:
+            if self._maximized and self._normal_rect:
+                l, t, wd, ht = self._normal_rect
+                self._set_window_rect(hwnd, l, t, wd, ht)
+            elif ctypes.windll.user32.IsZoomed(hwnd):
+                w.restore()
+            self._maximized = False
+            _CUSTOM_MAXIMIZED = False
+            time.sleep(0.08)
+        except Exception:
+            pass
+        return self.get_window_state()
+
+    def move_window(self, x, y):
+        w = self._win()
+        if w is None:
+            return False
+        try:
+            w.move(int(round(float(x))), int(round(float(y))))
+            return True
+        except Exception:
+            return False
+
+    def resize_window(self, width, height, from_left: bool = False, from_top: bool = False):
+        """按逻辑像素改窗口大小；拖左/上边时对应固定右/下边（锚点不动）。"""
+        w = self._win()
+        if w is None:
+            return {"error": True}
+        try:
+            from webview.window import FixPoint
+
+            fp = FixPoint.NORTH | FixPoint.WEST
+            if from_left:
+                fp |= FixPoint.EAST
+            if from_top:
+                fp |= FixPoint.SOUTH
+            w.resize(int(round(float(width))), int(round(float(height))), fp)
+            return self.get_window_state()
+        except Exception:
+            return {"error": True}
+
+    def close_window(self):
+        w = self._win()
+        if w is None:
+            return False
+        try:
+            if not _CUSTOM_MAXIMIZED:
+                _save_window_pos(w)
+        except Exception:
+            pass
+        try:
+            w.destroy()
+            return True
+        except Exception:
+            return False
+
+    def open_github(self):
+        try:
+            webbrowser.open("https://github.com/yumng666/NSFW-Mask", new=2)
+            return True
+        except Exception:
+            return False
+
+    def set_window_theme(self, dark: bool):
+        """同步无边框窗口的底色（窗口缩放瞬间露出的背景色与页面一致）。"""
+        try:
+            import clr
+
+            clr.AddReference("System.Drawing")
+            from System.Drawing import Color
+            from System import Action
+
+            w = self._win()
+            form = getattr(w, "native", None) if w is not None else None
+            if form is None:
+                return False
+            color = Color.FromArgb(0x0A, 0x0F, 0x1A) if dark else Color.FromArgb(0xEE, 0xF3, 0xFA)
+
+            def _apply():
+                try:
+                    form.BackColor = color
+                except Exception:
+                    pass
+
+            try:
+                form.Invoke(Action(_apply))
+            except Exception:
+                _apply()
+            return True
+        except Exception:
+            return False
+
+
 def main() -> None:
     import webview  # 轻量导入；重型的 backend 留到后台线程
 
     storage_dir = os.path.join(ROOT, "data", "webview")
     os.makedirs(storage_dir, exist_ok=True)
 
-    # 系统原生标题栏；窗口秒开（加载页），后端就绪后自动切换页面
+    # 无边框窗口 + 页面内自制标题栏（拖动/缩放/最小化/最大化/关闭由 ShellBridge 提供）
     saved_pos = _load_window_pos()
+    bridge = ShellBridge()
     window = webview.create_window(
         "NSFW Mask",
         html=LOADING_HTML,
         width=1280,
         height=860,
         min_size=(960, 640),
+        frameless=True,
+        easy_drag=False,
+        js_api=bridge,
         background_color="#eef3fa" if _system_is_light() else "#0a0f1a",
         **({"x": saved_pos[0], "y": saved_pos[1]} if saved_pos else {}),
     )
-    _dress_titlebar()
+    bridge.window = window
 
     def backend() -> None:
         try:
@@ -463,21 +748,13 @@ def main() -> None:
                     view.Padding = WF.Padding(0)
                 except Exception:
                     pass
-                last_light = None
-                while True:
-                    light = _system_is_light()
-                    if last_light is None or light != last_light:
-                        if light:
-                            bg = Color.FromArgb(0xF4, 0xF7, 0xFB)
-                        else:
-                            bg = Color.FromArgb(0x13, 0x1C, 0x31)
-                        try:
-                            view.BackColor = bg
-                            last_light = light
-                            print(f"[desktop] form_bg={view.BackColor}", flush=True)
-                        except Exception as exc:
-                            print(f"[desktop] backdrop set failed: {exc!r}", flush=True)
-                    time.sleep(2.0)
+                light = _system_is_light()
+                bg = Color.FromArgb(0xEE, 0xF3, 0xFA) if light else Color.FromArgb(0x0A, 0x0F, 0x1A)
+                try:
+                    view.BackColor = bg
+                    print(f"[desktop] form_bg={view.BackColor}", flush=True)
+                except Exception as exc:
+                    print(f"[desktop] backdrop set failed: {exc!r}", flush=True)
             except Exception as exc:
                 print(f"[desktop] polish failed: {exc!r}", flush=True)
 

@@ -9,6 +9,7 @@
 
 from __future__ import annotations
 
+import json
 import mimetypes
 import os
 import re
@@ -41,6 +42,35 @@ def ensure_dirs() -> None:
     """创建运行所需目录。幂等，可在启动时重复调用。"""
     for d in (DATA_DIR, UPLOAD_DIR, WORK_DIR, OUTPUT_DIR, TMP_DIR):
         d.mkdir(parents=True, exist_ok=True)
+
+
+# --------------------------------------------------------------------------
+# 应用版本 & 桌面端运行时偏好（设置界面里选的显卡模式 / 检测模型）
+# --------------------------------------------------------------------------
+APP_VERSION = "2.2.4"
+RUNTIME_PREFS_FILE = DATA_DIR / "runtime_prefs.json"
+
+
+def load_runtime_prefs() -> dict:
+    """读取运行时偏好；文件缺失或损坏时返回空字典，不抛异常。"""
+    try:
+        with open(RUNTIME_PREFS_FILE, encoding="utf-8") as f:
+            data = json.load(f)
+        return data if isinstance(data, dict) else {}
+    except Exception:
+        return {}
+
+
+def save_runtime_prefs(prefs: dict) -> None:
+    """原子写入运行时偏好，崩溃也不会留下半截 JSON。"""
+    try:
+        RUNTIME_PREFS_FILE.parent.mkdir(parents=True, exist_ok=True)
+        tmp = RUNTIME_PREFS_FILE.with_suffix(".json.tmp")
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump(prefs, f, ensure_ascii=False, indent=1)
+        os.replace(tmp, RUNTIME_PREFS_FILE)
+    except Exception as exc:  # noqa: BLE001
+        print(f"[config] 保存运行时偏好失败: {exc}")
 
 
 # --------------------------------------------------------------------------
@@ -394,11 +424,37 @@ TOKEN_TTL: int = _env_int("NSFW_TOKEN_TTL", 3600, lo=60)
 # （运行 tools/fetch_model.py 可自动下载），或用本变量指向任意 onnx 路径。
 DETECTOR_MODEL: str = os.getenv("NSFW_DETECTOR_MODEL", "").strip()
 
-def _autodetect_detector_model() -> str:
-    """环境变量未指定时，自动寻找项目 models/ 目录下的大模型。"""
+# 设置界面持久化的偏好（data/runtime_prefs.json）；无记录时沿用环境变量/自动探测
+_RUNTIME_PREFS = load_runtime_prefs()
+_MODEL_PREF = (
+    _RUNTIME_PREFS.get("model")
+    if _RUNTIME_PREFS.get("model") in ("320n", "640m")
+    else None
+)
+_DEVICE_PREF = (
+    _RUNTIME_PREFS.get("device")
+    if _RUNTIME_PREFS.get("device") in ("gpu", "cpu")
+    else None
+)
+
+
+def _autodetect_detector_model(prefer: str | None = None) -> str:
+    """决定检测模型文件路径。
+
+    prefer:
+      "320n" —— 强制使用 nudenet 内置轻量模型（返回空串，由引擎回退内置 320n）
+      "640m" —— 使用项目 models/640m.onnx（不存在则返回空串）
+      None   —— 老行为：按 640m → 480m 优先级自动启用存在的模型
+    环境变量 NSFW_DETECTOR_MODEL 显式指定时始终最优先。
+    """
     if DETECTOR_MODEL:
         return DETECTOR_MODEL
     models_dir = BASE_DIR / "models"
+    big = models_dir / "640m.onnx"
+    if prefer == "320n":
+        return ""
+    if prefer == "640m":
+        return str(big) if big.is_file() and big.stat().st_size > 10 * 1024 * 1024 else ""
     if not models_dir.is_dir():
         return ""
     for name in ("640m.onnx", "480m.onnx"):     # 按效果优先级排列
@@ -408,7 +464,7 @@ def _autodetect_detector_model() -> str:
     return ""
 
 
-DETECTOR_MODEL_RESOLVED: str = _autodetect_detector_model()
+DETECTOR_MODEL_RESOLVED: str = _autodetect_detector_model(_MODEL_PREF)
 
 
 # --------------------------------------------------------------------------
@@ -441,9 +497,17 @@ SAM_MODEL_RESOLVED: str = _autodetect_sam_model()
 # auto = 有可用的 CUDA 就用，没有就退回 CPU（默认）
 # cuda = 只用 GPU，环境不满足时直接报错并给出安装指引
 # cpu  = 只用 CPU
-DEVICE: str = os.getenv("NSFW_DEVICE", "auto").strip().lower()
-if DEVICE not in {"auto", "cuda", "cpu"}:
+# 设置界面选过「NVIDIA GPU 加速 / 仅 CPU」后以页面偏好为准（gpu 映射为 auto，
+# 这样装了 GPU 版依赖才会真正加速，没装则自动退回 CPU 而不报错）。
+_DEVICE_ENV = os.getenv("NSFW_DEVICE", "auto").strip().lower()
+if _DEVICE_ENV not in {"auto", "cuda", "cpu"}:
+    _DEVICE_ENV = "auto"
+if _DEVICE_PREF == "cpu":
+    DEVICE: str = "cpu"
+elif _DEVICE_PREF == "gpu":
     DEVICE = "auto"
+else:
+    DEVICE = _DEVICE_ENV
 
 # --------------------------------------------------------------------------
 # 检测召回
@@ -454,7 +518,66 @@ if DEVICE not in {"auto", "cuda", "cpu"}:
 # 但**特写大目标反而会检不到**（实测回归：特写的阴茎/阴部在 640 下漏检），
 # 所以默认回退 320，靠 Deep Scan 瓦片扫描去照顾小目标。
 # 如果你的图多是远距离小目标，可以试 NSFW_DETECTOR_RESOLUTION=640。
-DETECTOR_RESOLUTION: int = _env_int("NSFW_DETECTOR_RESOLUTION", 320, lo=320, hi=1280)
+# 640m/480m 大模型默认用 640 输入；内置 320n 用 320 输入。
+_raw_res = os.getenv("NSFW_DETECTOR_RESOLUTION", "").strip()
+if _raw_res:
+    try:
+        DETECTOR_RESOLUTION: int = max(320, min(1280, int(float(_raw_res))))
+    except Exception:
+        DETECTOR_RESOLUTION = 320
+else:
+    DETECTOR_RESOLUTION = (
+        640
+        if os.path.basename(DETECTOR_MODEL_RESOLVED).lower() in ("640m.onnx", "480m.onnx")
+        else 320
+    )
+
+
+# --------------------------------------------------------------------------
+# 运行时偏好（设置界面热切换显卡/检测模型用到的查询与修改函数）
+# --------------------------------------------------------------------------
+def current_model_key() -> str:
+    """当前实际生效的检测模型键："320n" 或 "640m"。"""
+    base = os.path.basename(DETECTOR_MODEL_RESOLVED or "").lower()
+    return "640m" if base in ("640m.onnx", "480m.onnx") else "320n"
+
+
+def model_available(pref: str) -> bool:
+    """该模型档位在当前机器上是否可用。"""
+    if pref == "640m":
+        p = BASE_DIR / "models" / "640m.onnx"
+        return p.is_file() and p.stat().st_size > 10 * 1024 * 1024
+    if pref == "320n":
+        try:
+            import nudenet  # noqa: WPS433
+            return (Path(nudenet.__file__).resolve().parent / "320n.onnx").is_file()
+        except Exception:
+            return False
+    return False
+
+
+def apply_runtime_choice(device: str | None = None, model: str | None = None) -> None:
+    """把选择的显卡/模型应用到进程内配置（不改磁盘）。"""
+    global DEVICE, DETECTOR_MODEL_RESOLVED, DETECTOR_RESOLUTION, _MODEL_PREF, _DEVICE_PREF
+    if device in ("gpu", "cpu"):
+        DEVICE = "cpu" if device == "cpu" else "auto"
+        _DEVICE_PREF = device
+    if model in ("320n", "640m"):
+        DETECTOR_MODEL_RESOLVED = _autodetect_detector_model(model)
+        DETECTOR_RESOLUTION = (
+            640
+            if os.path.basename(DETECTOR_MODEL_RESOLVED).lower() in ("640m.onnx", "480m.onnx")
+            else 320
+        )
+        _MODEL_PREF = model
+
+
+def save_runtime_choice(device: str, model: str) -> None:
+    """持久化设置界面的选择，下次启动自动沿用。"""
+    prefs = load_runtime_prefs()
+    prefs["device"] = device
+    prefs["model"] = model
+    save_runtime_prefs(prefs)
 
 # 检测分数下限。原库把 <0.2 的候选在预处理阶段直接丢弃、NMS 里又硬编码 0.25，
 # 低置信检出（恰恰是难姿势唯一的线索）根本到不了我们手里。降到这里之后，

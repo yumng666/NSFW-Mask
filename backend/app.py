@@ -60,6 +60,7 @@ from starlette.requests import Request as StarletteRequest
 from uvicorn.middleware.proxy_headers import ProxyHeadersMiddleware
 
 from backend import config
+from backend import updater
 from backend.engines import (
     ImageProcessor,
     ImageTooLargeError,
@@ -565,7 +566,7 @@ async def lifespan(app: FastAPI):
 
 app = FastAPI(
     title="NSFW Mask (Hardened)",
-    version="2.0.0",
+    version=config.APP_VERSION,
     lifespan=lifespan,
     docs_url="/api/docs",
     redoc_url=None,
@@ -1007,6 +1008,168 @@ async def get_file(
             "X-Content-Type-Options": "nosniff",
         },
     )
+
+
+# ==========================================================================
+# 桌面端设置：运行时偏好（显卡模式 / 检测模型）热切换
+# ==========================================================================
+class RuntimeSettingsBody(BaseModel):
+    device: str | None = None   # "gpu" | "cpu"
+    model: str | None = None    # "320n" | "640m"
+
+
+_runtime_switch_lock: asyncio.Lock | None = None
+
+
+def _cuda_available() -> bool:
+    """当前环境是否具备可用 CUDA 加速（ONNX Runtime 或 PyTorch 任一）。"""
+    try:
+        import onnxruntime as ort
+
+        if "CUDAExecutionProvider" in ort.get_available_providers():
+            return True
+    except Exception:
+        pass
+    try:
+        import torch
+
+        return bool(torch.cuda.is_available())
+    except Exception:
+        return False
+
+
+def _runtime_settings_payload() -> dict:
+    return {
+        "version": config.APP_VERSION,
+        "device": "cpu" if config.DEVICE == "cpu" else "gpu",
+        "model": config.current_model_key(),
+        "gpu_available": _cuda_available(),
+        "model_640m_available": config.model_available("640m"),
+    }
+
+
+@app.get("/api/runtime-settings")
+async def runtime_settings():
+    """当前显卡模式 / 检测模型 / 各选项是否可用（设置界面读取）。"""
+    return _runtime_settings_payload()
+
+
+@app.post("/api/runtime-settings")
+async def change_runtime_settings(
+    body: RuntimeSettingsBody,
+    api_key: str = Depends(verify_api_key),
+):
+    """切换显卡模式或检测模型：立即重载引擎，并写入 data/runtime_prefs.json。"""
+    global _runtime_switch_lock, _engines
+    if _runtime_switch_lock is None:
+        _runtime_switch_lock = asyncio.Lock()
+
+    if body.device is not None and body.device not in ("gpu", "cpu"):
+        raise HTTPException(400, detail={"code": "bad_device", "message": "未知的显卡模式"})
+    if body.model is not None and body.model not in ("320n", "640m"):
+        raise HTTPException(400, detail={"code": "bad_model", "message": "未知的检测模型"})
+    if body.device == "gpu" and not _cuda_available():
+        raise HTTPException(400, detail={"code": "gpu_unavailable", "message": "当前环境没有可用的 NVIDIA CUDA"})
+    if body.model == "640m" and not config.model_available("640m"):
+        raise HTTPException(400, detail={"code": "model_unavailable", "message": "未找到 640m 模型文件"})
+
+    async with _runtime_switch_lock:
+        prev_device = config.DEVICE
+        prev_model = config.DETECTOR_MODEL_RESOLVED
+        prev_resolution = config.DETECTOR_RESOLUTION
+        device_changed = False
+        model_changed = False
+
+        if body.device is not None:
+            target_dev = "cpu" if body.device == "cpu" else "auto"
+            if target_dev != config.DEVICE:
+                config.DEVICE = target_dev
+                device_changed = True
+
+        if body.model is not None and body.model != config.current_model_key():
+            config.apply_runtime_choice(model=body.model)
+            model_changed = True
+
+        if device_changed or model_changed:
+            _engines = None
+            sam_reset = False
+            if device_changed:
+                from backend import engines as _engines_mod
+
+                _engines_mod._sam_state = None
+                _engines_mod._sam_warned = False
+                sam_reset = True
+            try:
+                await get_engines()
+            except Exception as exc:  # noqa: BLE001
+                # 失败回滚到切换前配置并尽力恢复旧引擎
+                config.DEVICE = prev_device
+                config.DETECTOR_MODEL_RESOLVED = prev_model
+                config.DETECTOR_RESOLUTION = prev_resolution
+                _engines = None
+                if sam_reset:
+                    from backend import engines as _engines_mod
+
+                    _engines_mod._sam_state = None
+                    _engines_mod._sam_warned = False
+                try:
+                    await get_engines()
+                except Exception:
+                    pass
+                raise HTTPException(
+                    500,
+                    detail={"code": "switch_failed", "message": str(exc)},
+                ) from exc
+
+        try:
+            config.save_runtime_choice(
+                "cpu" if config.DEVICE == "cpu" else "gpu",
+                config.current_model_key(),
+            )
+        except Exception:
+            pass
+        return _runtime_settings_payload()
+
+
+# ==========================================================================
+# 桌面端更新：检查 / 下载 / 拉起安装器
+# ==========================================================================
+class UpdateInstallBody(BaseModel):
+    version: str
+
+
+@app.get("/api/update/check")
+async def update_check(force: bool = False):
+    """查询 GitHub 最新 Release；网络失败返回 502 由前端显示失败原因。"""
+    try:
+        return await asyncio.to_thread(updater.check_for_update, force)
+    except Exception as exc:  # noqa: BLE001
+        raise HTTPException(
+            status_code=502,
+            detail={"code": "update_check_failed", "message": str(exc)},
+        )
+
+
+@app.post("/api/update/install")
+async def update_install(
+    body: UpdateInstallBody,
+    api_key: str = Depends(verify_api_key),
+):
+    """后台下载新版本安装包，下载完成后自动拉起安装器重启更新。"""
+    try:
+        return await asyncio.to_thread(updater.start_update, body.version)
+    except updater.UpdateError as exc:
+        raise HTTPException(400, detail={"code": exc.code, "message": str(exc)})
+    except Exception as exc:  # noqa: BLE001
+        raise HTTPException(
+            status_code=500,
+            detail={"code": "update_failed", "message": str(exc)},
+        )
+
+
+@app.get("/api/update/status")
+async def update_status():
+    return updater.get_status()
 
 
 @app.get("/api/health")
