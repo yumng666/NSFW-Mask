@@ -2,7 +2,7 @@
 """桌面端版本更新：检查 GitHub Release、下载安装包、拉起安装器做增量更新。
 
 设计要点：
-- 版本源固定为本项目 GitHub 仓库的 latest Release（tag 形如 v2.2.4），
+- 版本源固定为本项目 GitHub 仓库的 latest Release（tag 形如 v2.2.3），
   当前版本取 config.APP_VERSION。
 - 网络请求同时尝试系统代理与直连；安装包下载失败再依次尝试镜像源。
 - 下载在后台线程完成，/api/update/status 暴露进度；
