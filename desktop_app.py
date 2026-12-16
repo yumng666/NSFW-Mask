@@ -458,7 +458,10 @@ class ShellBridge:
     """
 
     def __init__(self) -> None:
-        self.window = None
+        # 注意：属性必须以下划线开头——pywebview 的 js_api 反射（get_functions）
+        # 会递归遍历所有公开的非可调用属性；公开持有 Window 会钻进整个 WebView2
+        # 对象图，导致 js_api 初始化极慢甚至卡在加载页。
+        self._shell_window = None
         self._maximized = False
         self._normal_rect: tuple[int, int, int, int] | None = None
 
@@ -506,8 +509,8 @@ class ShellBridge:
         )
 
     def _win(self):
-        if self.window is not None:
-            return self.window
+        if self._shell_window is not None:
+            return self._shell_window
         try:
             import webview
 
@@ -687,7 +690,7 @@ def main() -> None:
         background_color="#eef3fa" if _system_is_light() else "#0a0f1a",
         **({"x": saved_pos[0], "y": saved_pos[1]} if saved_pos else {}),
     )
-    bridge.window = window
+    bridge._shell_window = window
 
     def backend() -> None:
         try:
