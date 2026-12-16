@@ -1696,6 +1696,10 @@
       if (b && b.open_github) {
         try { b.open_github(); return; } catch (e) {}
       }
+      // Android WebView：通过原生桥用系统浏览器打开项目主页
+      if (window.AndroidShell && window.AndroidShell.openGithub) {
+        try { window.AndroidShell.openGithub(); return; } catch (e) {}
+      }
       window.open('https://github.com/yumng666/NSFW-Mask', '_blank', 'noopener');
     });
   }
@@ -2003,6 +2007,9 @@
             const b = BRIDGE();
             if (b && b.close_window) {
               try { b.close_window(); } catch (e) {}
+            } else if (window.AndroidShell && window.AndroidShell.closeForUpdate) {
+              // Android：关闭界面并交由系统安装器覆盖更新
+              try { window.AndroidShell.closeForUpdate(); } catch (e) {}
             }
           }
         } else if (st.state === 'error') {

@@ -1659,3 +1659,60 @@ html[data-theme="light"] .modal-overlay { background: rgba(20, 35, 60, 0.35); }
 }
 .ghost-btn.update-cancel:hover:not(:disabled) { color: var(--text); border-color: var(--line-strong); }
 .update-now { min-width: 74px; }
+
+
+/* ==========================================================================
+   手机端适配（Android 同步版）：新顶栏 / 设置弹窗 / 居中更新弹窗
+   ========================================================================== */
+@media (max-width: 700px) {
+  .topbar {
+    grid-template-columns: 1fr auto;
+    grid-template-areas:
+      "brand actions"
+      "disc  disc";
+  }
+  .brand {
+    justify-content: flex-start;
+    gap: 10px;
+    padding: 12px 0 8px 16px;
+  }
+  .top-actions { padding: 8px 14px 8px 0; }
+  .icon-btn { width: 34px; height: 34px; }
+  .disclaimer { margin: 0 16px 12px; font-size: 10.5px; }
+
+  .modal-overlay { padding: 10px; }
+  .settings-dialog {
+    width: 100%;
+    max-height: calc(100vh - 20px);
+    border-radius: 16px;
+  }
+  .settings-head { padding: 12px 14px; }
+  .settings-body { padding: 2px 14px 12px; }
+  .settings-section { padding: 11px 0 6px; }
+  .setting-row { padding: 8px 0; gap: 8px 10px; }
+  .setting-label { font-size: 13px; }
+  .setting-select { width: 150px; }
+  .settings-status { font-size: 11px; }
+  .service-row { padding: 5px 0 3px; }
+
+  /* 手机端：更新提示弹窗居中显示，并压暗背景 */
+  .update-toast {
+    left: 50%;
+    right: auto;
+    top: 50%;
+    bottom: auto;
+    width: min(332px, calc(100vw - 36px));
+    border-radius: 16px;
+    transform: translate(-50%, -50%);
+    box-shadow: 0 24px 56px -20px rgba(0, 0, 0, 0.85), 0 0 0 100vmax rgba(4, 8, 18, 0.62);
+    animation: toastInCenter 0.2s cubic-bezier(0.22, 0.9, 0.28, 1);
+  }
+  html[data-theme="light"] .update-toast {
+    box-shadow: 0 24px 56px -20px rgba(10, 25, 50, 0.5), 0 0 0 100vmax rgba(20, 35, 60, 0.38);
+  }
+  @keyframes toastInCenter {
+    from { opacity: 0; transform: translate(-50%, -46%) scale(0.97); }
+    to { opacity: 1; transform: translate(-50%, -50%) scale(1); }
+  }
+  .update-notes { max-height: 30vh; }
+}
